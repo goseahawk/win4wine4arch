@@ -1,4 +1,4 @@
-# win4wine-setup
+# win4wine4arch
 
 A terminal app that sets up [win4wine](https://github.com/mikuta0407/win4wine) on Arch Linux as a
 desktop of its own, which you pick on the login screen next to your usual one (Plasma, GNOME...).
