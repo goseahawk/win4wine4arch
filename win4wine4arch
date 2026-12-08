@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # Sets up win4wine, a Windows XP desktop on Wine, as a desktop you pick on the login screen.
 #
-#   win4wine4arch        set one up, or change its look, update, repair or remove it (it asks)
+#   win4wine4arch        set one up, or add its Wayland session, change its look, update, repair or
+#                        remove it (it asks)
 #
 # win4wine (https://github.com/mikuta0407/win4wine, LGPL) runs the real taskbar, Start menu and folder
 # windows of Windows XP, taken from the user's own XP ISO, on a patched Wine, as an X11 session of its
 # own. It can run ReactOS's shell instead (downloaded, no ISO needed) or Windows 7's (from the user's
 # own ISO). This puts its checkout in ~/win4wine at the tested commit (WIN4WINE_COMMIT;
 # "Update" in the menu moves to the newest) and runs its scripts/setup.sh with --no-greeter, which
-# keeps the login screen and adds the session to /usr/share/xsessions. The rest is setup.sh's own work
-# (Arch packages with pacman -S, building Wine, a few system files): see its INSTALL.md.
+# keeps the login screen and adds the session to /usr/share/xsessions (with --wayland, also its Wayland
+# session to /usr/share/wayland-sessions). The rest is setup.sh's own work (Arch packages with
+# pacman -S, building Wine, a few system files): see its INSTALL.md.
 #
 # Run it as the user who will log in, not as root: it asks for the password once and keeps sudo's
 # ticket fresh while it runs. Setting up takes about an hour on a laptop (it builds Wine), so it keeps
 # the computer awake (systemd-inhibit) and first waits for a system update that's running (pacman, or
 # kirkus's kirk-update). Stopped part way, it carries on where it stopped the next time. Its notes:
-# ~/.config/win4wine4arch.conf (the ISOs' paths, and a setup that hasn't finished).
+# ~/.config/win4wine4arch.conf (the ISOs' paths, a setup that hasn't finished, the Wayland sessions).
 #
 # Tests only: WIN4WINE4ARCH_ROOT (a folder standing in for /), WIN4WINE4ARCH_REPO (another address for
 # the repository), WIN4WINE4ARCH_DIR (another checkout folder).
@@ -100,7 +102,24 @@ on_login_screen() {
   exe=$(desktop_key TryExec "$f"); [[ -n $exe ]] || exe=$(desktop_key Exec "$f")
   [[ -x $R$exe ]]
 }
+# Its Wayland session (setup.sh --wayland), if it has one: the same desktop in win4wine's labwc.
+# Also noted (WAYLAND), so that Repair puts it back after "Remove it".
 has_wayland() { [[ -f $WSESSIONS/$(session_id "$1")-wayland.desktop ]]; }
+wants_wayland() { has_wayland "$1" || [[ " $(conf_get WAYLAND) " == *" $1 "* ]]; }
+wayland_name() {
+  local id n; id=$(session_id "$1")-wayland
+  n=$(desktop_key Name "$WSESSIONS/$id.desktop")
+  [[ -n $n ]] || n=$(desktop_key Name "$DIR/session/$id.desktop")
+  [[ -n $n ]] || case $1 in xp) n="XP Shell (Wine, Wayland)" ;; reactos) n="ReactOS Shell (Wine, Wayland)" ;;
+    win7) n="Windows 7 Shell (Wine, Wayland)" ;; esac
+  echo "$n"
+}
+wayland_works() {
+  local f exe
+  f=$WSESSIONS/$(session_id "$1")-wayland.desktop
+  exe=$(desktop_key TryExec "$f"); [[ -n $exe ]] || exe=$(desktop_key Exec "$f")
+  [[ -n $exe && -x $R$exe && -x $DIR/.local/labwc-install/bin/labwc ]]
+}
 set_up_shells() { local s; for s in "${SHELLS[@]}"; do if is_set_up "$s"; then echo "$s"; fi; done; }
 # Plasma's session name, for going back to it (Plasma 6.8 has only the Wayland one)
 plasma_name() {
@@ -122,7 +141,7 @@ conf_set() {   # conf_set KEY VALUE (an empty VALUE forgets it)
   mkdir -p "$(dirname "$CONF")"
   tmp=$(mktemp "$CONF.XXXXXX")
   {
-    echo "# win4wine4arch's notes: where your ISOs are, and a setup that hasn't finished yet"
+    echo "# win4wine4arch's notes: where your ISOs are, a setup that hasn't finished yet, and Wayland sessions"
     grep -v -e '^#' -e "^$1=" "$CONF" 2>/dev/null || true
     [[ -z $2 ]] || printf '%s=%s\n' "$1" "$2"
   } > "$tmp"
@@ -196,12 +215,12 @@ wine_missing_libs() {
 }
 # A win4wine session of this user that's running, by its name on the login screen
 running_session() {
-  local me; me=$(id -u)
+  local me shell=xp; me=$(id -u)
   pgrep -u "$me" -f "$DIR/session/supervisor.py" >/dev/null 2>&1 ||
     pgrep -u "$me" -f "$DIR/wayland/session.sh" >/dev/null 2>&1 || return 1
-  if pgrep -u "$me" -f "win4wine/reactos-session.json" >/dev/null 2>&1; then login_name reactos
-  elif pgrep -u "$me" -f "win4wine/win7-session.json" >/dev/null 2>&1; then login_name win7
-  else login_name xp; fi
+  if pgrep -u "$me" -f "win4wine/reactos-session.json" >/dev/null 2>&1; then shell=reactos
+  elif pgrep -u "$me" -f "win4wine/win7-session.json" >/dev/null 2>&1; then shell=win7; fi
+  if pgrep -u "$me" -f "$DIR/wayland/session.sh" >/dev/null 2>&1; then wayland_name "$shell"; else login_name "$shell"; fi
 }
 # GitHub, as git reaches it (with curl before git is installed)
 github_ok() {
@@ -350,7 +369,7 @@ run_setup() {
   local shell=$1; shift
   local args=(--shell "$shell" --no-greeter "$@")
   if [[ $shell == xp || $shell == win7 ]]; then args+=(--media "$MEDIA"); fi
-  if has_wayland "$shell"; then args+=(--wayland); fi
+  if [[ " $* " != *" --wayland "* ]] && wants_wayland "$shell"; then args+=(--wayland); fi
   heading "Setting up $(shell_name "$shell")"
   note "${dim}win4wine's setup: scripts/setup.sh ${args[*]}${off}"
   wait_for_updates
@@ -373,12 +392,19 @@ run_setup() {
 # - Input: Plasma's touchpad and mouse settings (tap to click, scrolling...) are KWin's, which the X
 #   server doesn't read. The helper sets them with xinput, and on devices added later, until the
 #   session ends (python-xlib and xinput: win4wine's setup installs both).
+# - Wayland: the same two in win4wine's Wayland sessions, which don't run xinitrc.d. A login shell
+#   starts them, as SDDM's wayland-session reads /etc/profile (so /etc/profile.d) first; the helper
+#   waits for the session's labwc, switches a closed laptop screen off (wlr-randr), and puts Plasma's
+#   settings in labwc's rc.xml (with the input helper's reading of kcminputrc).
 SCREENS_HELPER=/usr/local/libexec/win4wine4arch-screens
 SCREENS_HOOK=/etc/X11/xinit/xinitrc.d/60-win4wine4arch-screens.sh
 INPUT_HELPER=/usr/local/libexec/win4wine4arch-input
 INPUT_HOOK=/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh
+WAYLAND_HELPER=/usr/local/libexec/win4wine4arch-wayland
+WAYLAND_HOOK=/etc/profile.d/win4wine4arch-wayland.sh
 # The files: name in write_session_helpers's folder, and where they go
-SESSION_FILES=("screens:$SCREENS_HELPER" "screens-hook:$SCREENS_HOOK" "input:$INPUT_HELPER" "input-hook:$INPUT_HOOK")
+SESSION_FILES=("screens:$SCREENS_HELPER" "screens-hook:$SCREENS_HOOK" "input:$INPUT_HELPER" "input-hook:$INPUT_HOOK"
+               "wayland:$WAYLAND_HELPER" "wayland-hook:$WAYLAND_HOOK")
 has_files() { local f; for f; do [[ -x $R$f ]] || return 1; done; }
 write_session_helpers() {   # write_session_helpers FOLDER
   local tmp=$1
@@ -414,7 +440,8 @@ Plasma keeps them in kcminputrc, a group per device ([Libinput][VENDOR][PRODUCT]
 starts, and on devices added later, until the X server goes away. It leaves the pointer speed,
 acceleration and left-handed buttons alone (they're Windows' Control Panel > Mouse, which win4wine
 sets at logon), and never switches a touchpad off. libinput's own files, such as
-/etc/libinput/local-overrides.quirks, apply on X as they are.
+/etc/libinput/local-overrides.quirks, apply on X as they are. win4wine4arch-wayland reads
+kcminputrc with this for the Wayland session.
     win4wine4arch-input           set them, then follow devices added later
     win4wine4arch-input --once    set them and stop
 """
@@ -499,14 +526,12 @@ def read_config(paths):
     return groups
 
 
-def device_settings(groups, vendor, product, name, props):
+def device_settings(groups, vendor, product, name, touchpad, pointer):
     """Plasma's settings of one device: its own group over [Libinput][Defaults] (as KWin reads them)."""
     defaults = ('Libinput', 'Defaults')
 
     def exists(path):
         return any(g[:len(path)] == path for g in groups)
-    touchpad = 'libinput Tapping Enabled' in props
-    pointer = touchpad or 'libinput Accel Speed' in props or 'libinput Natural Scrolling Enabled' in props
     if touchpad and exists(defaults + ('Touchpad',)):
         defaults += ('Touchpad',)
     elif pointer and exists(defaults + ('Pointer',)):
@@ -652,7 +677,9 @@ def apply(device_ids=None):
         ids = props.get('Device Product ID', [])
         if len(ids) != 2:
             continue
-        settings = device_settings(groups, ids[0], ids[1], name, props)
+        touchpad = 'libinput Tapping Enabled' in props
+        pointer = touchpad or 'libinput Accel Speed' in props or 'libinput Natural Scrolling Enabled' in props
+        settings = device_settings(groups, ids[0], ids[1], name, touchpad, pointer)
         for key, (prop, convert) in SETTINGS.items():
             if key not in settings or prop not in props:
                 continue
@@ -709,10 +736,338 @@ def main(args):
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))
 HELPER
+  cat > "$tmp/wayland" <<'HELPER'
+#!/usr/bin/env python3
+"""win4wine4arch: in win4wine's Wayland session, what its other helpers do in the X11 one.
+
+/etc/profile.d/win4wine4arch-wayland.sh starts this as that session starts (the login screen reads
+/etc/profile first), with the session's process ID. It waits for the session's labwc, then:
+- Closed lid: with every lid closed and a monitor plugged in, it switches the built-in screen off
+  (wlr-randr), so XP's taskbar is on the monitor. labwc doesn't do that itself.
+- Plasma's touchpad and mouse settings (kcminputrc, read by win4wine4arch-input): labwc takes them
+  from its rc.xml (WIN4WINE_LABWC_RC), a <libinput><device category="NAME"> per device that Plasma
+  has settings for, and "touchpad" and "non-touch" for Plasma's defaults, if any. labwc gives a
+  device only the one category that matches it best, so each of these also gets the pointer speed,
+  acceleration and left-handed buttons that win4wine puts in "default" from Windows' Control Panel >
+  Mouse; this copies them again each time win4wine changes them, until the session ends.
+    win4wine4arch-wayland SESSION_PID    wait for that session's labwc (as the hook starts it)
+    win4wine4arch-wayland                from a terminal in win4wine's Wayland session
+"""
+import fcntl
+import glob
+import json
+import os
+import re
+import runpy
+import signal
+import subprocess
+import sys
+import time
+from xml.etree import ElementTree
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+INPUT_HELPER = os.path.join(HERE, 'win4wine4arch-input')
+LID_STATES = '/proc/acpi/button/lid/*/state'
+INPUT_DEVICES = '/sys/class/input/event*'
+UDEV_DATA = '/run/udev/data'
+INTERNAL = re.compile(r'(eDP|LVDS|DSI)\b')   # built-in screens' connectors
+NEEDED = ('WAYLAND_DISPLAY', 'WIN4WINE_LABWC_RC', 'LABWC_PID')   # in labwc's children
+WAIT = 120   # seconds for the session's labwc to start
+# Windows' Control Panel > Mouse, which win4wine (session/settings.py) puts in labwc's "default"
+POINTER = ('pointerSpeed', 'accelProfile', 'leftHanded')
+# KWin's settings that only touchpads have: for a device that isn't plugged in, a group with one of
+# them is a touchpad's
+TOUCHPAD_KEYS = {'TapToClick', 'TapAndDrag', 'TapDragLock', 'LmrTapButtonMap', 'DisableWhileTyping',
+                 'ClickMethod', 'DisableEventsOnExternalMouse'}
+KINDS = {'default', 'touch', 'touchpad', 'non-touch'}   # labwc's own category names
+
+
+def log(text):
+    print(f'win4wine4arch-wayland: {text}', file=sys.stderr, flush=True)
+
+
+# ------------------------------------------------------------------------------------ the session
+def environ(pid):
+    try:
+        with open(f'/proc/{pid}/environ', 'rb') as f:
+            data = f.read()
+    except OSError:
+        return {}
+    env = {}
+    for item in data.split(b'\0'):
+        key, sep, value = item.partition(b'=')
+        if sep:
+            env[key.decode(errors='replace')] = value.decode(errors='replace')
+    return env
+
+
+def descendants(pid):
+    """The processes started by PID, and by those, and so on."""
+    children = {}
+    for stat in glob.glob('/proc/[0-9]*/stat'):
+        try:
+            with open(stat, 'rb') as f:
+                parent = int(f.read().rsplit(b')', 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        children.setdefault(parent, []).append(int(stat.split('/')[2]))
+    found, todo = [], list(children.get(pid, []))
+    while todo:
+        p = todo.pop()
+        found.append(p)
+        todo += children.get(p, [])
+    return found
+
+
+def running(pid):
+    """The command name of a process that's running (not one that has ended), else None."""
+    try:
+        with open(f'/proc/{pid}/stat', 'rb') as f:
+            stat = f.read()
+        name, _, rest = stat.partition(b' (')[2].rpartition(b') ')
+        return None if rest[:1] in (b'Z', b'X') else name.decode(errors='replace')
+    except (OSError, ValueError):
+        return None
+
+
+def wait_for_labwc(session):
+    """The environment labwc gives its children (WAYLAND_DISPLAY...), once the session's labwc runs."""
+    deadline = time.monotonic() + WAIT
+    while time.monotonic() < deadline and running(session):
+        for p in descendants(session):
+            env = environ(p)
+            if all(env.get(k) for k in NEEDED):
+                return env
+        time.sleep(0.1)
+    return None
+
+
+def is_labwc(pid):
+    return running(pid) == 'labwc'
+
+
+# --------------------------------------------------------------------------------- the closed lid
+def lids_closed():
+    states = glob.glob(LID_STATES)
+    for path in states:
+        try:
+            with open(path) as f:
+                if 'closed' not in f.read():
+                    return False
+        except OSError:
+            return False
+    return bool(states)
+
+
+def outputs(env):
+    """[(name, enabled)] of labwc's outputs, [] if wlr-randr can't tell."""
+    try:
+        done = subprocess.run(['wlr-randr', '--json'], env=env, capture_output=True, text=True, timeout=10)
+        if done.returncode:
+            return []
+        return [(o['name'], bool(o.get('enabled', True))) for o in json.loads(done.stdout)]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return []
+
+
+def closed_lid(env):
+    """With every lid closed and a monitor plugged in, the built-in screen off. Again if win4wine's
+    supervisor, setting the outputs up at the same time, undid it."""
+    if not lids_closed():
+        return
+    for _ in range(5):
+        found = outputs(env)
+        internal = [n for n, on in found if on and INTERNAL.match(n)]
+        if not internal or not any(on and not INTERNAL.match(n) for n, on in found):
+            return
+        command = ['wlr-randr']
+        for name in internal:
+            command += ['--output', name, '--off']
+        try:
+            subprocess.run(command, env=env, capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError) as error:
+            log(f'wlr-randr: {error}')
+            return
+        time.sleep(0.5)
+    log(f'the built-in screen stayed on: {", ".join(internal)}')
+
+
+# ------------------------------------------------------------------- Plasma's settings for labwc
+def labwc_settings(settings, flag, number):
+    """Plasma's settings of a device (as KWin reads them, by name) as labwc's {setting: value}."""
+    out = {}
+    for key, name in (('TapToClick', 'tap'), ('TapAndDrag', 'tapAndDrag'), ('TapDragLock', 'dragLock'),
+                      ('NaturalScroll', 'naturalScroll'), ('MiddleButtonEmulation', 'middleEmulation'),
+                      ('DisableWhileTyping', 'disableWhileTyping')):
+        on = flag(settings[key]) if key in settings else None
+        if on is not None:
+            out[name] = 'yes' if on else 'no'
+    lmr = flag(settings['LmrTapButtonMap']) if 'LmrTapButtonMap' in settings else None
+    if lmr is not None:
+        out['tapButtonMap'] = 'lmr' if lmr else 'lrm'
+    if 'ClickMethod' in settings:
+        method = {0: 'none', 1: 'buttonAreas', 2: 'clickfinger'}.get(number(settings['ClickMethod']))
+        if method:
+            out['clickMethod'] = method
+    off = flag(settings['DisableEventsOnExternalMouse']) if 'DisableEventsOnExternalMouse' in settings else None
+    if off is not None:   # never switched off altogether
+        out['sendEventsMode'] = 'disabledOnExternalMouse' if off else 'yes'
+    factor = number(settings['ScrollFactor'], float) if 'ScrollFactor' in settings else None
+    if factor is not None and 0 < factor < 100:
+        out['scrollFactor'] = f'{factor:g}'
+    return out
+
+
+def plugged_in():
+    """{(vendor, product, name): whether it's a touchpad} of the input devices plugged in, with the
+    numbers and name KWin gives them, from the kernel and udev (ID_INPUT_TOUCHPAD, as libinput's)."""
+    found = {}
+    for event in glob.glob(INPUT_DEVICES):
+        try:
+            with open(os.path.join(event, 'device', 'name')) as f:
+                name = f.read().rstrip('\n')
+            with open(os.path.join(event, 'device', 'id', 'vendor')) as f:
+                vendor = str(int(f.read(), 16))
+            with open(os.path.join(event, 'device', 'id', 'product')) as f:
+                product = str(int(f.read(), 16))
+            with open(os.path.join(event, 'dev')) as f:
+                major, minor = f.read().strip().split(':')
+            with open(os.path.join(UDEV_DATA, f'c{major}:{minor}')) as f:
+                udev = f.read().splitlines()
+        except (OSError, ValueError):
+            continue
+        found[(vendor, product, name)] = 'E:ID_INPUT_TOUCHPAD=1' in udev
+    return found
+
+
+def categories(plasma):
+    """{labwc's category: {setting: value}} from Plasma's settings: each device's own (labwc knows
+    devices by name only), then Plasma's defaults for the touchpads and mice without their own."""
+    groups = plasma['read_config'](plasma['config_paths']())
+    device_settings, flag, number = plasma['device_settings'], plasma['flag'], plasma['number']
+    # Which defaults a device takes depends on whether it's a touchpad: if there are any
+    present = plugged_in() if any(g[:2] == ('Libinput', 'Defaults') for g in groups) else {}
+    wanted = {}
+    for group, keys in groups.items():
+        if len(group) != 4 or group[0] != 'Libinput' or group[1] == 'Defaults' or group[3].lower() in KINDS:
+            continue
+        touchpad = present.get(group[1:], bool(TOUCHPAD_KEYS & keys.keys()))
+        settings = labwc_settings(device_settings(groups, *group[1:], touchpad, True), flag, number)
+        if settings:
+            wanted[group[3]] = settings
+    for kind, touchpad in (('touchpad', True), ('non-touch', False)):
+        settings = labwc_settings(device_settings(groups, None, None, None, touchpad, True), flag, number)
+        if settings:
+            wanted[kind] = settings
+    return wanted
+
+
+def update_rc(rc, wanted, labwc):
+    """labwc's rc.xml with these categories, each with the "default" one's pointer settings; then
+    labwc reads it again. Under win4wine's lock for the file (session/settings.py takes it too).
+    Returns the file's state, to notice the next change."""
+    runtime = os.environ.get('XDG_RUNTIME_DIR') or '/tmp'
+    with open(os.path.join(runtime, f'win4wine-input-{os.getuid()}.lock'), 'a+') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            tree = ElementTree.parse(rc)
+        except (OSError, ElementTree.ParseError) as error:
+            log(f'{rc}: {error}')
+            return None
+        root = tree.getroot()
+        libinput = root.find('libinput')
+        if libinput is None:
+            libinput = ElementTree.SubElement(root, 'libinput')
+        devices = libinput.findall('device')
+        pointer = {}
+        for device in devices:   # labwc takes the last "default"
+            if device.get('category', 'default') == 'default':
+                pointer = {e.tag: e.text for e in device if e.tag in POINTER and e.text}
+        changed = False
+        for category, settings in wanted.items():
+            want = {**settings, **pointer}
+            mine = [d for d in devices if d.get('category') == category]
+            if len(mine) == 1 and len(mine[0]) == len(want) and {e.tag: e.text for e in mine[0]} == want:
+                continue
+            changed = True
+            for device in mine:
+                libinput.remove(device)
+            device = ElementTree.SubElement(libinput, 'device', category=category)
+            for name, value in want.items():
+                ElementTree.SubElement(device, name).text = value
+        if changed:
+            temporary = f'{rc}.win4wine4arch'
+            tree.write(temporary, encoding='unicode')
+            os.replace(temporary, rc)
+            if is_labwc(labwc):
+                os.kill(labwc, signal.SIGHUP)
+        return file_state(rc)
+
+
+def file_state(path):
+    try:
+        st = os.stat(path)
+        return st.st_ino, st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
+
+
+def follow_input(rc, wanted, labwc):
+    """Plasma's settings in labwc's rc.xml now, and again after each change win4wine makes there,
+    until the session ends (labwc goes, and win4wine's session.sh removes the file)."""
+    seen = update_rc(rc, wanted, labwc)
+    while is_labwc(labwc):
+        time.sleep(1)
+        now = file_state(rc)
+        if now is None:
+            return
+        if now != seen:
+            seen = update_rc(rc, wanted, labwc)
+
+
+def main(args):
+    if len(args) > 1 or (args and not args[0].isdigit()):
+        print(__doc__, file=sys.stderr)
+        return 2
+    if args:
+        found = wait_for_labwc(int(args[0]))
+        if found is None:
+            return 0
+    else:
+        found = os.environ
+        if not all(found.get(k) for k in NEEDED):
+            log('not in win4wine\'s Wayland session')
+            return 1
+    env = dict(os.environ)
+    env.update({k: v for k, v in found.items() if k in (*NEEDED, 'XDG_RUNTIME_DIR', 'WIN4WINE_IPC')})
+    closed_lid(env)
+    if not os.path.exists(INPUT_HELPER) or not found['LABWC_PID'].isdigit():
+        return 0
+    wanted = categories(runpy.run_path(INPUT_HELPER, run_name='win4wine4arch_input'))
+    if wanted:
+        follow_input(found['WIN4WINE_LABWC_RC'], wanted, int(found['LABWC_PID']))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
+HELPER
   printf '%s\n' "# win4wine4arch: see $SCREENS_HELPER (sourced: it only runs that)" \
     "[ -x $SCREENS_HELPER ] && $SCREENS_HELPER" > "$tmp/screens-hook"
   printf '%s\n' "# win4wine4arch: see $INPUT_HELPER (sourced: it only starts that, in the background)" \
     "[ -x $INPUT_HELPER ] && $INPUT_HELPER &" > "$tmp/input-hook"
+  # (WAYLAND_HELPER's path, written out)
+  cat > "$tmp/wayland-hook" <<'HOOK'
+# win4wine4arch: see /usr/local/libexec/win4wine4arch-wayland. Every login shell reads this. As one of
+# win4wine's Wayland sessions starts (the login screen reads /etc/profile first), it only starts that,
+# in the background, with the session's process ID.
+if [ -z "${WAYLAND_DISPLAY-}" ] && [ -x /usr/local/libexec/win4wine4arch-wayland ]; then
+  case "${DESKTOP_SESSION-}" in
+    *xp-shell-wayland|*reactos-shell-wayland|*windows7-shell-wayland)
+      /usr/local/libexec/win4wine4arch-wayland "$$" </dev/null & ;;
+  esac
+fi
+HOOK
 }
 # Whether a helper is missing or differs from this version's (after an update of win4wine4arch)
 session_helpers_changed() {
@@ -736,6 +1091,10 @@ install_session_helpers() {
   if ! { sudo install -D -m 755 "$tmp/input" "$R$INPUT_HELPER" &&
           sudo install -D -m 755 "$tmp/input-hook" "$R$INPUT_HOOK"; }; then
     problem "Couldn't add your Plasma touchpad settings to win4wine's desktops."
+  fi
+  if ! { sudo install -D -m 755 "$tmp/wayland" "$R$WAYLAND_HELPER" &&
+          sudo install -D -m 755 "$tmp/wayland-hook" "$R$WAYLAND_HOOK"; }; then
+    problem "Couldn't add the closed-lid fix and your touchpad settings to the Wayland sessions."
   fi
   rm -rf "$tmp"
 }
@@ -870,11 +1229,20 @@ new_desktop() {
   finished "$shell"
 }
 
+# finished SHELL [wayland]: how to start it (or its Wayland session) on the login screen
 finished() {
-  local name; name=$(login_name "$1")
-  on_login_screen "$1" || die "win4wine's setup finished, but \"$name\" isn't on the login screen. Run
+  local name
+  if [[ ${2-} == wayland ]]; then
+    name=$(wayland_name "$1")
+    wayland_works "$1" || die "win4wine's setup finished, but \"$name\" isn't on the login screen. Run
 win4wine4arch again and choose Repair."
-  heading "Done: $(shell_name "$1") is on the login screen"
+    heading "Done: \"$name\" is on the login screen"
+  else
+    name=$(login_name "$1")
+    on_login_screen "$1" || die "win4wine's setup finished, but \"$name\" isn't on the login screen. Run
+win4wine4arch again and choose Repair."
+    heading "Done: $(shell_name "$1") is on the login screen"
+  fi
   note "1. Log out (or restart)."
   if is_kirkus && [[ $(display_manager) == sddm ]]; then
     note "2. On the login screen, click the name at the bottom left (\"$(plasma_name)\")"
@@ -884,14 +1252,19 @@ win4wine4arch again and choose Repair."
   fi
   note "3. Type your password as usual."
   echo
+  if [[ ${2-} == wayland ]]; then
+    note "\"$(login_name "$1")\" stays there too: choose it if the Wayland one gives you trouble."
+    return
+  fi
   note "The login screen remembers your choice: choose \"$(plasma_name)\" there to go back to Plasma."
   note "Your Linux apps are in its Start menu too, marked \"(Linux)\". Run win4wine4arch again to"
   note "change its look, update it or remove it."
 }
 
-pick_set_up() {   # pick_set_up WHAT: one of the desktops set up, into SHELL_PICKED
-  local have i
-  mapfile -t have < <(set_up_shells)
+# pick_set_up WHAT [SHELL...]: one of these (else of the desktops set up), into SHELL_PICKED
+pick_set_up() {
+  local have=("${@:2}") i
+  (( ${#have[@]} )) || mapfile -t have < <(set_up_shells)
   if (( ${#have[@]} == 1 )); then SHELL_PICKED=${have[0]}; return; fi
   heading "Which one $1?"
   for i in "${!have[@]}"; do printf '  %d) %s\n' $((i + 1)) "$(shell_name "${have[$i]}")"; done
@@ -900,7 +1273,7 @@ pick_set_up() {   # pick_set_up WHAT: one of the desktops set up, into SHELL_PIC
 }
 
 change_look() {
-  local shell opts=()
+  local shell opts=() names
   pick_set_up "to change"; shell=$SHELL_PICKED
   look_question "$shell" keep
   size_question keep
@@ -912,8 +1285,35 @@ change_look() {
   need_sudo "for win4wine's setup, which checks its Arch packages and system files"
   run_setup "$shell" "${opts[@]}"
   heading "Done"
-  note "$(shell_name "$shell") looks like that from your next login to \"$(login_name "$shell")\"."
+  names="\"$(login_name "$shell")\""
+  if has_wayland "$shell"; then names+=" or \"$(wayland_name "$shell")\""; fi
+  note "$(shell_name "$shell") looks like that from your next login to $names."
 }
+
+# Its Wayland session, next to the X11 one: win4wine's setup again, with --wayland. win4wine builds
+# its own labwc for it (labwc 0.8.3 and wlroots 0.18.2, patched). After the X11 setup, the whole step
+# took 90 seconds, 21 of them building labwc, on 4 cloud processors (Xeon, 2.3 GHz), with 4 MB more of
+# Arch's packages (22 MB installed).
+add_wayland() {
+  local s shell without=() noted
+  for s in $(set_up_shells); do has_wayland "$s" || without+=("$s"); done
+  pick_set_up "gets a Wayland session" "${without[@]}"; shell=$SHELL_PICKED
+  heading "Wayland session for $(shell_name "$shell")"
+  note "This adds \"$(wayland_name "$shell")\" to the login screen, next to \"$(login_name "$shell")\"."
+  note "It's the same desktop on Wayland, where each monitor can have its own scale. win4wine calls"
+  note "it more experimental than the X11 one, which stays: go back to that one if this one gives"
+  note "you trouble. Building win4wine's Wayland compositor for it takes $(labwc_time)."
+  yes_no "Add it? [Y/n]" y || { echo "Nothing was changed."; exit 0; }
+  github_ok || die "Can't reach GitHub. Connect to the internet, then run win4wine4arch again."
+  MEDIA=""
+  if [[ $shell == xp || $shell == win7 ]]; then ask_media "$shell" "It needs the ISO again."; fi
+  need_sudo
+  run_setup "$shell" --wayland
+  noted=$(conf_get WAYLAND)
+  if [[ " $noted " != *" $shell "* ]]; then conf_set WAYLAND "${noted:+$noted }$shell"; fi
+  finished "$shell" wayland
+}
+labwc_time() { if (( $(nproc) >= 4 )); then echo "a few minutes"; else echo "about 10 minutes"; fi; }
 
 # Every desktop that's set up, again: what changed is rebuilt, what's missing is put back
 setup_all_again() {
@@ -976,7 +1376,10 @@ repair() {
 
 remove() {
   local s size entries="" ids=(xp-shell reactos-shell windows7-shell) id files=()
-  for s in $(set_up_shells); do entries+="${entries:+ and }\"$(login_name "$s")\""; done
+  for s in $(set_up_shells); do
+    entries+="${entries:+ and }\"$(login_name "$s")\""
+    if has_wayland "$s"; then entries+=" and \"$(wayland_name "$s")\""; fi
+  done
   [[ -n $entries ]] || entries="its desktops"
   heading "Remove win4wine"
   note "This takes $entries off the login screen and removes what win4wine"
@@ -989,7 +1392,7 @@ remove() {
             "$R/usr/local/bin/$id-session" "$R/usr/local/bin/$id-wayland-session")
   done
   sudo rm -f "${files[@]}" "$R/etc/X11/xorg.conf.d/20-win4wine-shadowfb.conf" "$R$SCREENS_HELPER" "$R$SCREENS_HOOK" \
-    "$R$INPUT_HELPER" "$R$INPUT_HOOK"
+    "$R$INPUT_HELPER" "$R$INPUT_HOOK" "$R$WAYLAND_HELPER" "$R$WAYLAND_HOOK"
   sudo rm -rf "$R/usr/share/icons/win4wine-xp" "$R/usr/share/icons/win4wine-reactos" "$R/usr/share/icons/win4wine-win7"
   if [[ -f $DIR/session/account_setup.py ]]; then
     sudo python3 "$DIR/session/account_setup.py" --undo --root "${R:-/}" >/dev/null ||
@@ -1020,11 +1423,14 @@ remove() {
 }
 
 menu() {
-  local s have=() actions=() labels=() i
+  local s have=() actions=() labels=() i no_wayland=no
   heading "Set up on this computer"
   for s in $(set_up_shells); do
     if on_login_screen "$s"; then printf '  %-12s on the login screen as "%s"\n' "$(shell_name "$s")" "$(login_name "$s")"
     else printf '  %-12s %s\n' "$(shell_name "$s")" "${yel}set up, but not on the login screen: choose Repair${off}"; fi
+    if ! has_wayland "$s"; then no_wayland=yes
+    elif wayland_works "$s"; then printf '  %-12s and "%s"\n' "" "$(wayland_name "$s")"
+    else printf '  %-12s %s\n' "" "${yel}\"$(wayland_name "$s")\" won't start: choose Repair${off}"; fi
   done
   if [[ -d $DIR/.git ]]; then
     note "${dim}win4wine $(git -C "$DIR" log -1 --format='%h from %cd' --date=format:'%-d %B %Y' 2>/dev/null), in $DIR${off}"
@@ -1035,6 +1441,7 @@ menu() {
   mapfile -t have < <(set_up_shells)
   heading "What would you like to do?"
   if (( ${#have[@]} < ${#SHELLS[@]} )); then actions+=(new); labels+=("Set up another desktop"); fi
+  if [[ $no_wayland == yes ]]; then actions+=(wayland); labels+=("Add a Wayland session to the login screen"); fi
   actions+=(look update repair remove quit)
   labels+=("Change the look or text size" "Update win4wine to its newest version" "Repair (set it up again)"
            "Remove it" "Quit")
@@ -1042,6 +1449,7 @@ menu() {
   choose ${#actions[@]}
   case ${actions[$((CHOICE - 1))]} in
     new) new_desktop ;;
+    wayland) add_wayland ;;
     look) change_look ;;
     update) update ;;
     repair) repair ;;
@@ -1088,6 +1496,12 @@ if [[ -n $(set_up_shells) ]] && session_helpers_changed; then
     adds+=("Your Plasma touchpad and mouse settings (tap to click, scrolling...) work there too.")
   has_files "$SCREENS_HELPER" "$SCREENS_HOOK" ||
     adds+=("The taskbar goes on your monitor when the laptop's lid is closed.")
+  for s in $(set_up_shells); do
+    if has_wayland "$s" && ! has_files "$WAYLAND_HELPER" "$WAYLAND_HOOK"; then
+      adds+=("The closed-lid fix and your touchpad settings work in the Wayland session too.")
+      break
+    fi
+  done
   if (( ${#adds[@]} )); then
     heading "Adding to win4wine's desktops"
     for a in "${adds[@]}"; do note "$a"; done

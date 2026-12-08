@@ -15,6 +15,7 @@ bad() { echo "  FAIL: $*"; fail=$((fail + 1)); failed+=("$CASE: $*"); }
 has() { if grep -q -- "$1" "$TD/out.txt"; then ok "says: $1"; else bad "doesn't say: $1"; fi; }
 hasnt() { if grep -q -- "$1" "$TD/out.txt"; then bad "says: $1"; else ok "doesn't say: $1"; fi; }
 notcalls() { if grep -q -- "$1" "$TD/home/setup-calls" 2>/dev/null; then bad "setup.sh got: $1"; else ok "setup.sh didn't get: $1"; fi; }
+callsx() { if grep -qx -- "setup.sh $1" "$TD/home/setup-calls" 2>/dev/null; then ok "setup.sh got exactly: $1"; else bad "setup.sh didn't get exactly: $1 (got: $(cat "$TD/home/setup-calls" 2>/dev/null))"; fi; }
 calls() { if grep -q -- "$1" "$TD/home/setup-calls" 2>/dev/null; then ok "setup.sh got: $1"; else bad "setup.sh didn't get: $1 (got: $(tail -1 "$TD/home/setup-calls" 2>/dev/null))"; fi; }
 exists() { if [[ -e $1 ]]; then ok "exists: ${1#"$TD"/}"; else bad "missing: ${1#"$TD"/}"; fi; }
 gone() { if [[ ! -e $1 ]]; then ok "gone: ${1#"$TD"/}"; else bad "still there: ${1#"$TD"/}"; fi; }
@@ -40,6 +41,8 @@ fresh() {   # a new fake system, home and win4wine
     IFS=: read -r id name dn <<< "$e"
     printf '[Desktop Entry]\nName=%s (Wine, X11)\nExec=/usr/local/bin/%s-session\nTryExec=/usr/local/bin/%s-session\nType=Application\nDesktopNames=%s;\n' \
       "$name" "$id" "$id" "$dn" > "$TD/src/session/$id.desktop"
+    printf '[Desktop Entry]\nName=%s (Wine, Wayland)\nExec=/usr/local/bin/%s-wayland-session\nTryExec=/usr/local/bin/%s-wayland-session\nType=Application\nDesktopNames=%s;\n' \
+      "$name" "$id" "$id" "$dn" > "$TD/src/session/$id-wayland.desktop"
   done
   : > "$TD/src/session/install.sh"
   cat > "$TD/src/scripts/setup.sh" <<'EOF'
@@ -62,6 +65,12 @@ echo '{}' > "$HOME/.config/win4wine/$cfg"; echo '{}' > "$root/.local/$pm"
 printf '#!/bin/sh\necho wine-11.0\n' > "$root/.local/wine-install/bin/wine"; chmod +x "$root/.local/wine-install/bin/wine"
 cp "$root/session/$id.desktop" "$r/usr/share/xsessions/"
 printf '#!/bin/sh\n' > "$r/usr/local/bin/$id-session"; chmod +x "$r/usr/local/bin/$id-session"
+if [[ " ${args[*]} " == *" --wayland "* ]]; then
+  mkdir -p "$root/.local/labwc-install/bin"
+  printf '#!/bin/sh\n' > "$root/.local/labwc-install/bin/labwc"; chmod +x "$root/.local/labwc-install/bin/labwc"
+  cp "$root/session/$id-wayland.desktop" "$r/usr/share/wayland-sessions/"
+  printf '#!/bin/sh\n' > "$r/usr/local/bin/$id-wayland-session"; chmod +x "$r/usr/local/bin/$id-wayland-session"
+fi
 echo "fake setup: done ($shell)"
 EOF
   chmod +x "$TD/src/scripts/setup.sh"
@@ -180,7 +189,7 @@ section "menu: change the look, ISO moved"
 mv "$TD/iso/My XP.iso" "$TD/iso/moved.iso"
 : > "$TD/home/setup-calls"
 run "expect Type a number:
-send 2
+send 3
 expect Type a number \[3\]:
 send
 expect Type a number \[5\]:
@@ -199,7 +208,7 @@ has 'looks like that from your next login to "XP Shell (Wine, X11)"'
 section "an older setup gets the session helpers"
 rm -f "$TD/root/usr/local/libexec/win4wine4arch-screens" "$TD/root/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh"
 run "expect Type a number:
-send 6
+send 7
 wait"
 status_is 0; has "Adding to win4wine's desktops"
 has "Your Plasma touchpad and mouse settings (tap to click, scrolling...) work there too."
@@ -208,30 +217,79 @@ has "It needs your password to add this."
 exists "$TD/root/usr/local/libexec/win4wine4arch-screens"; exists "$TD/root/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh"
 rm -f "$TD/root/usr/local/libexec/win4wine4arch-input"
 run "expect Type a number:
-send 6
+send 7
 wait"
 status_is 0; has "Your Plasma touchpad and mouse settings"; hasnt "lid is closed"
 exists "$TD/root/usr/local/libexec/win4wine4arch-input"
 run "expect Type a number:
-send 6
+send 7
 wait"
 status_is 0; hasnt "Adding to"; hasnt "Updating win4wine4arch"
 echo "# from an older win4wine4arch" >> "$TD/root/usr/local/libexec/win4wine4arch-input"
 run "expect Type a number:
-send 6
+send 7
 wait"
 status_is 0; hasnt "Adding to"; has "Updating win4wine4arch's part of win4wine's desktops"; has "It needs your password to update it."
 if grep -q "from an older" "$TD/root/usr/local/libexec/win4wine4arch-input"; then bad "the old helper stayed"; else ok "the helper was updated"; fi
 
 section "menu: nothing to change"
 run "expect Type a number:
-send 2
+send 3
 expect Type a number \[3\]:
 send
 expect Type a number \[5\]:
 send
 wait"
 status_is 0; has "Nothing to change."
+
+section "menu: add a Wayland session"
+: > "$TD/home/setup-calls"
+run "expect Type a number:
+send 2
+expect Add it\? \[Y/n\]
+send
+timeout 60
+wait"
+status_is 0
+has "2) Add a Wayland session to the login screen"
+has 'This adds "XP Shell (Wine, Wayland)" to the login screen, next to "XP Shell (Wine, X11)".'
+callsx "--shell xp --no-greeter --wayland --media $TD/iso/moved.iso"
+has 'Done: "XP Shell (Wine, Wayland)" is on the login screen'
+has 'until it says "XP Shell (Wine, Wayland)"'
+has '"XP Shell (Wine, X11)" stays there too: choose it if the Wayland one gives you trouble.'
+exists "$TD/root/usr/share/wayland-sessions/xp-shell-wayland.desktop"
+exists "$TD/root/usr/local/libexec/win4wine4arch-wayland"; exists "$TD/root/etc/profile.d/win4wine4arch-wayland.sh"
+if [[ -x $TD/root/usr/local/libexec/win4wine4arch-wayland ]] &&
+   python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$TD/root/usr/local/libexec/win4wine4arch-wayland"; then
+  ok "the Wayland helper is a working Python program"; else bad "the Wayland helper isn't a working Python program"; fi
+if sh -n "$TD/root/etc/profile.d/win4wine4arch-wayland.sh" && grep -qx '      /usr/local/libexec/win4wine4arch-wayland "\$\$" </dev/null & ;;' "$TD/root/etc/profile.d/win4wine4arch-wayland.sh"; then
+  ok "the Wayland hook starts the helper in the background"; else bad "the Wayland hook is wrong"; fi
+if grep -q "^WAYLAND=xp$" "$TD/home/.config/win4wine4arch.conf"; then ok "notes the Wayland session"; else bad "doesn't note the Wayland session"; fi
+
+section "menu: lists the Wayland session"
+run "expect Type a number:
+send 6
+wait"
+status_is 0
+has 'and "XP Shell (Wine, Wayland)"'; hasnt "Add a Wayland session"; hasnt "won't start"
+
+section "an older setup with a Wayland session gets the Wayland helper"
+rm -f "$TD/root/usr/local/libexec/win4wine4arch-wayland"
+run "expect Type a number:
+send 6
+wait"
+status_is 0; has "Adding to win4wine's desktops"
+has "The closed-lid fix and your touchpad settings work in the Wayland session too."
+hasnt "lid is closed."; hasnt "Your Plasma touchpad"
+exists "$TD/root/usr/local/libexec/win4wine4arch-wayland"
+
+section "the Wayland session won't start without its labwc"
+mv "$TD/home/win4wine/.local/labwc-install" "$TD/home/win4wine/.local/labwc-away"
+run "expect Type a number:
+send 6
+wait"
+status_is 0; has '"XP Shell (Wine, Wayland)" won.t start: choose Repair'
+mv "$TD/home/win4wine/.local/labwc-away" "$TD/home/win4wine/.local/labwc-install"
 
 section "menu: another desktop (ReactOS), Wine already built"
 : > "$TD/home/setup-calls"
@@ -292,11 +350,27 @@ has "Done: Windows 7 is on the login screen"
 section "menu: all three set up, one missing from the login screen"
 rm "$TD/root/usr/share/xsessions/reactos-shell.desktop"
 run "expect Type a number:
-send 5
+send 6
 wait"
 status_is 0
 has "ReactOS      set up, but not on the login screen: choose Repair"
 hasnt "Set up another desktop"
+
+section "menu: a Wayland session for one of two"
+: > "$TD/home/setup-calls"
+run "expect Type a number:
+send 1
+expect Which one gets a Wayland session\?
+expect Type a number:
+send 2
+expect Add it\? \[Y/n\]
+send n
+wait"
+status_is 0
+has "1) ReactOS"; has "2) Windows 7"; hasnt "3) Windows XP"
+has 'This adds "Windows 7 Shell (Wine, Wayland)" to the login screen'
+has "Nothing was changed."
+if [[ -s $TD/home/setup-calls ]]; then bad "setup.sh ran"; else ok "setup.sh didn't run"; fi
 
 section "menu: repair, Wine's libraries gone, the new build fails"
 mkdir -p "$TD/home/win4wine/.local/wine-build-release/include"
@@ -304,7 +378,7 @@ printf '#define SONAME_LIBC "libc.so.6"\n#define SONAME_LIBGONE "libkirk-gone.so
 chown -R $U:$U "$TD/home/win4wine/.local"
 : > "$TD/home/setup-calls"
 run "expect Type a number:
-send 3
+send 4
 expect Repair now\? \[Y/n\]
 send y
 timeout 60
@@ -318,13 +392,14 @@ gone "$TD/home/win4wine/.local/wine-install.old"
 section "menu: repair works"
 : > "$TD/home/setup-calls"
 run "expect Type a number:
-send 3
+send 4
 expect Repair now\? \[Y/n\]
 send
 timeout 60
 wait"
 status_is 0
 calls "--shell xp"; calls "--shell reactos"; calls "--shell win7"
+callsx "--shell xp --no-greeter --media $TD/iso/moved.iso --wayland"; callsx "--shell reactos --no-greeter"
 exists "$TD/root/usr/share/xsessions/reactos-shell.desktop"
 gone "$TD/home/win4wine/.local/wine-install.old"
 has "It needs your password for win4wine's setup, which checks its Arch packages and system files."
@@ -333,7 +408,7 @@ has '"ReactOS Shell (Wine, X11)" is on the login screen.'
 section "menu: update, newest already"
 rm -rf "$TD/home/win4wine/.local/wine-build-release"
 run "expect Type a number:
-send 2
+send 3
 wait"
 status_is 0; has "You have the newest win4wine."
 
@@ -343,7 +418,7 @@ as_user git -C "$TD/src" push -q "$TD/upstream.git" master
 chown -R $U:$U "$TD/upstream.git"
 : > "$TD/home/setup-calls"
 run "expect Type a number:
-send 2
+send 3
 expect Update now\? \[y/N\]
 send y
 timeout 60
@@ -359,7 +434,7 @@ section "waits for a kirkus update"
 locker=$!; sleep 1
 : > "$TD/home/setup-calls"
 run "expect Type a number:
-send 3
+send 4
 expect Repair now\? \[Y/n\]
 send
 timeout 90
@@ -370,7 +445,7 @@ status_is 0; has "Waiting for a system update to finish first..."; calls "--shel
 section "a stale pacman lock"
 : > "$TD/root/var/lib/pacman/db.lck"
 run "expect Type a number:
-send 3
+send 4
 expect Repair now\? \[Y/n\]
 send
 timeout 60
@@ -386,15 +461,17 @@ has "Stopped. Nothing was changed."
 
 section "menu: remove, keep the folder"
 run "expect Type a number:
-send 4
+send 5
 expect Remove it\? \[y/N\]
 send y
 expect Delete .* too\? \[y/N\]
 send n
 wait"
 status_is 0
-has '"XP Shell (Wine, X11)" and "ReactOS Shell (Wine, X11)" and "Windows 7 Shell (Wine, X11)"'
+has '"XP Shell (Wine, X11)" and "XP Shell (Wine, Wayland)" and "ReactOS Shell (Wine, X11)" and "Windows 7 Shell (Wine, X11)"'
 gone "$TD/root/usr/share/xsessions/xp-shell.desktop"; gone "$TD/root/usr/local/bin/reactos-shell-session"
+gone "$TD/root/usr/share/wayland-sessions/xp-shell-wayland.desktop"; gone "$TD/root/usr/local/bin/xp-shell-wayland-session"
+gone "$TD/root/usr/local/libexec/win4wine4arch-wayland"; gone "$TD/root/etc/profile.d/win4wine4arch-wayland.sh"
 gone "$TD/root/usr/share/icons/win4wine-xp"
 gone "$TD/root/usr/local/libexec/win4wine4arch-screens"; gone "$TD/root/etc/X11/xinit/xinitrc.d/60-win4wine4arch-screens.sh"
 gone "$TD/root/usr/local/libexec/win4wine4arch-input"; gone "$TD/root/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh"
@@ -404,14 +481,14 @@ has "It needs your password to take it off the login screen and remove its syste
 
 section "after removing: the menu offers repair"
 run "expect Type a number:
-send 5
+send 6
 wait"
 status_is 0; has "set up, but not on the login screen: choose Repair"
 
 section "after removing: repair puts them back"
 : > "$TD/home/setup-calls"
 run "expect Type a number:
-send 3
+send 4
 expect Repair now\? \[Y/n\]
 send
 timeout 60
@@ -420,10 +497,12 @@ status_is 0
 calls "--shell xp"; calls "--shell reactos"; calls "--shell win7"
 has '"XP Shell (Wine, X11)" is on the login screen.'; has '"Windows 7 Shell (Wine, X11)" is on the login screen.'
 exists "$TD/root/usr/share/xsessions/reactos-shell.desktop"
+callsx "--shell xp --no-greeter --media $TD/iso/moved.iso --wayland"
+exists "$TD/root/usr/share/wayland-sessions/xp-shell-wayland.desktop"; exists "$TD/root/usr/local/libexec/win4wine4arch-wayland"
 
 section "menu: remove again"
 run "expect Type a number:
-send 4
+send 5
 expect Remove it\? \[y/N\]
 send y
 expect Delete .* too\? \[y/N\]
@@ -433,7 +512,7 @@ status_is 0; gone "$TD/root/usr/share/xsessions/reactos-shell.desktop"
 
 section "menu: remove, delete the folder"
 run "expect Type a number:
-send 4
+send 5
 expect Remove it\? \[y/N\]
 send y
 expect Delete .* too\? \[y/N\]

@@ -48,6 +48,9 @@ Pointer speed and swapping the buttons are the Windows desktop's own: Control Pa
 Run `win4wine4arch` again any time to:
 
 - set up another of the three desktops
+- add a Wayland session to the login screen (for example "XP Shell (Wine, Wayland)"): the same
+  desktop on Wayland, where each monitor can have its own scale. win4wine calls it more
+  experimental than the X11 one, which stays there too
 - change the look or text size
 - update win4wine to its newest version
 - repair it (for example after a big system update, when it says Wine needs building again)
@@ -58,19 +61,22 @@ Run `win4wine4arch` again any time to:
 It puts win4wine in `~/win4wine` and runs win4wine's own setup, which installs the Arch packages it
 needs (about 2.5 GB, with `pacman -S`; it never upgrades the whole system), builds Wine in
 `~/win4wine`, and adds the desktop to the login screen without replacing your login screen. If you
-have no login screen yet, it sets up LightDM. It also adds two small scripts that run when you log in
-to win4wine: one gives your touchpad and mouse the settings you chose in Plasma, and one, on a laptop
-with its lid closed and a monitor plugged in, switches the laptop's screen off so the taskbar is on
-the monitor. "Remove it" takes everything outside your home folder away again, and asks before
-deleting `~/win4wine`. The Arch packages stay.
+have no login screen yet, it sets up LightDM. It also adds small scripts that run when you log in
+to win4wine (X11 or Wayland): one gives your touchpad and mouse the settings you chose in Plasma, and
+one, on a laptop with its lid closed and a monitor plugged in, switches the laptop's screen off so the
+taskbar is on the monitor. "Remove it" takes everything outside your home folder away again, and asks
+before deleting `~/win4wine`. The Arch packages stay.
 
 ## Tested
 
 A first setup of the ReactOS desktop, changing its look, repairing, and removing and putting it back,
 on Arch's packages of 1 December 2026 in a test system; its session started on a virtual screen, and
-SDDM listed it. The Windows XP and Windows 7 paths, and the rest of the menu, are tested only with
-stand-ins (`tests/mocktest.sh`, run as root on a scratch computer). The touchpad settings were tried
-on a virtual touchpad with Arch's X server, in a test computer. Not yet tried on a real computer.
+SDDM listed it. Adding its Wayland session, on the same packages: it started through SDDM's start-up
+script on two virtual screens, and the closed-lid fix switched one of them off. The Windows XP and
+Windows 7 paths, and the rest of the menu, are tested only with stand-ins (`tests/mocktest.sh`, run as
+root on a scratch computer). The touchpad settings were tried on a virtual touchpad with Arch's X
+server, in a test computer; for the Wayland session, only that they reach its settings. Not yet tried
+on a real computer.
 
 ## License
 
