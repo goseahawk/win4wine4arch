@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sets up win4wine, a Windows XP desktop on Wine, as a desktop you pick on the login screen.
 #
-#   win4wine-setup        set one up, or change its look, update, repair or remove it (it asks)
+#   win4wine4arch        set one up, or change its look, update, repair or remove it (it asks)
 #
 # win4wine (https://github.com/mikuta0407/win4wine, LGPL) runs the real taskbar, Start menu and folder
 # windows of Windows XP, taken from the user's own XP ISO, on a patched Wine, as an X11 session of its
@@ -15,20 +15,20 @@
 # ticket fresh while it runs. Setting up takes about an hour on a laptop (it builds Wine), so it keeps
 # the computer awake (systemd-inhibit) and first waits for a system update that's running (pacman, or
 # kirkus's kirk-update). Stopped part way, it carries on where it stopped the next time. Its notes:
-# ~/.config/win4wine-setup.conf (the ISOs' paths, and a setup that hasn't finished).
+# ~/.config/win4wine4arch.conf (the ISOs' paths, and a setup that hasn't finished).
 #
-# Tests only: W4W_SETUP_ROOT (a folder standing in for /), W4W_SETUP_REPO (another address for
-# the repository), W4W_SETUP_DIR (another checkout folder).
+# Tests only: WIN4WINE4ARCH_ROOT (a folder standing in for /), WIN4WINE4ARCH_REPO (another address for
+# the repository), WIN4WINE4ARCH_DIR (another checkout folder).
 set -euo pipefail
 
-R=${W4W_SETUP_ROOT:-}
-REPO_URL=${W4W_SETUP_REPO:-https://github.com/mikuta0407/win4wine.git}
+R=${WIN4WINE4ARCH_ROOT:-}
+REPO_URL=${WIN4WINE4ARCH_REPO:-https://github.com/mikuta0407/win4wine.git}
 # The win4wine commit tested with this: set up on Arch's packages of 2026-12-01 (the ReactOS
 # shell), and its session started. A first setup uses it; "Update" moves to the newest.
 WIN4WINE_COMMIT=9f90c5c3da787bdef86d929bc72c828bd90115c6
-DIR=${W4W_SETUP_DIR:-$HOME/win4wine}
+DIR=${WIN4WINE4ARCH_DIR:-$HOME/win4wine}
 CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
-CONF=$CONFIG_HOME/win4wine-setup.conf
+CONF=$CONFIG_HOME/win4wine4arch.conf
 W4W_CONF=$CONFIG_HOME/win4wine        # setup.sh's session settings, a file per desktop
 XSESSIONS=$R/usr/share/xsessions
 WSESSIONS=$R/usr/share/wayland-sessions
@@ -42,7 +42,7 @@ SHELLS=(xp reactos win7)
 export GIT_TERMINAL_PROMPT=0   # never stop to ask for a GitHub login (a repository that's gone asks)
 
 if [[ ${1:-} == -h || ${1:-} == --help ]]; then sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0; fi
-(( $# == 0 )) || { echo "usage: win4wine-setup   (it asks what to do; --help for more)" >&2; exit 2; }
+(( $# == 0 )) || { echo "usage: win4wine4arch   (it asks what to do; --help for more)" >&2; exit 2; }
 
 if [[ -t 1 ]]; then b=$'\e[1m'; dim=$'\e[2m'; yel=$'\e[33m'; off=$'\e[0m'; else b='' dim='' yel='' off=''; fi
 heading() { echo; echo "${b}$*${off}"; }
@@ -122,7 +122,7 @@ conf_set() {   # conf_set KEY VALUE (an empty VALUE forgets it)
   mkdir -p "$(dirname "$CONF")"
   tmp=$(mktemp "$CONF.XXXXXX")
   {
-    echo "# win4wine-setup's notes: where your ISOs are, and a setup that hasn't finished yet"
+    echo "# win4wine4arch's notes: where your ISOs are, and a setup that hasn't finished yet"
     grep -v -e '^#' -e "^$1=" "$CONF" 2>/dev/null || true
     [[ -z $2 ]] || printf '%s=%s\n' "$1" "$2"
   } > "$tmp"
@@ -221,7 +221,7 @@ cleanup() {
 trap cleanup EXIT
 stopped() {
   echo
-  if [[ $STARTED == yes ]]; then echo "Stopped. Run win4wine-setup again to carry on where it stopped."
+  if [[ $STARTED == yes ]]; then echo "Stopped. Run win4wine4arch again to carry on where it stopped."
   else echo "Stopped. Nothing was changed."; fi
   exit 130
 }
@@ -234,7 +234,7 @@ need_sudo() {
   [[ -z $SUDO_KEEPER ]] || return 0
   echo
   echo "It needs your password ${1:-to install Arch packages and to add the desktop to the login screen}."
-  sudo -v || die "That didn't work. win4wine-setup needs an account that can use sudo."
+  sudo -v || die "That didn't work. win4wine4arch needs an account that can use sudo."
   ( while sleep 60; do kill -0 "$$" 2>/dev/null || exit 0; sudo -n -v 2>/dev/null || exit 0; done ) &
   SUDO_KEEPER=$!
 }
@@ -253,14 +253,14 @@ wait_for_updates() {
   if [[ -e $R/var/lib/pacman/db.lck ]]; then
     die "pacman's lock file /var/lib/pacman/db.lck is left over from an update that stopped.
 If no update is running, remove it with:  sudo rm /var/lib/pacman/db.lck
-Then run win4wine-setup again."
+Then run win4wine4arch again."
   fi
 }
 
 # Keeps the computer from going to sleep while a command runs (where logind can: not in a chroot)
 awake() {
-  if systemd-inhibit --what=sleep:idle --who=win4wine-setup --why=test --mode=block true >/dev/null 2>&1; then
-    systemd-inhibit --what=sleep:idle --who="win4wine-setup" \
+  if systemd-inhibit --what=sleep:idle --who=win4wine4arch --why=test --mode=block true >/dev/null 2>&1; then
+    systemd-inhibit --what=sleep:idle --who="win4wine4arch" \
       --why="Setting up win4wine (it builds Wine)" --mode=block "$@"
   else
     "$@"
@@ -283,11 +283,11 @@ get_win4wine() {
   local tmp
   if [[ -d $DIR/.git ]]; then
     [[ -x $DIR/scripts/setup.sh && -f $DIR/session/install.sh ]] ||
-      die "$DIR isn't a copy of win4wine. Move it away or rename it, then run win4wine-setup again."
+      die "$DIR isn't a copy of win4wine. Move it away or rename it, then run win4wine4arch again."
     return 0
   fi
   [[ ! -e $DIR ]] || die "$DIR is in the way: it isn't a copy of win4wine. Move it away or rename it,
-then run win4wine-setup again."
+then run win4wine4arch again."
   echo; echo "Downloading win4wine to $DIR"
   tmp=$(mktemp -d "$(dirname "$DIR")/.win4wine-download.XXXXXX")
   if ! git clone -q "$REPO_URL" "$tmp/w"; then rm -rf "$tmp"; die "Couldn't download win4wine from GitHub."; fi
@@ -357,7 +357,7 @@ run_setup() {
   if ! (cd "$DIR" && awake ./scripts/setup.sh "${args[@]}"); then
     echo
     problem "Setting up $(shell_name "$shell") stopped with an error (above)."
-    note "Run win4wine-setup again to try again: it carries on where it stopped. The logs are"
+    note "Run win4wine4arch again to try again: it carries on where it stopped. The logs are"
     note "in $DIR/.local/ (wine-build.log, prefix*.log)."
     exit 1
   fi
@@ -430,10 +430,10 @@ check_computer() {
   note "$(nproc) processors, $(gb_memory) GB of memory, $free GB free in $(dirname "$DIR")"
   if (( free < need )); then
     die "Setting it up needs about $need GB free in $(dirname "$DIR"), and there's $free GB.
-Make some room (Filelight shows what takes it up), then run win4wine-setup again."
+Make some room (Filelight shows what takes it up), then run win4wine4arch again."
   fi
   if [[ $(gb_memory | cut -d. -f1) -lt 3 ]]; then problem "Less than 4 GB of memory: building Wine will be slow."; fi
-  github_ok || die "Can't reach GitHub. Connect to the internet, then run win4wine-setup again."
+  github_ok || die "Can't reach GitHub. Connect to the internet, then run win4wine4arch again."
   note "Connected to GitHub"
   if on_battery; then problem "Running on battery: plug the charger in before it starts."; fi
 }
@@ -477,7 +477,7 @@ new_desktop() {
   echo
   note "win4wine is an experimental project, by someone else: https://github.com/mikuta0407/win4wine"
   note "Keep the computer plugged in; it stays awake while this runs. Ctrl+C stops it, and"
-  note "running win4wine-setup again carries on where it stopped."
+  note "running win4wine4arch again carries on where it stopped."
   echo
   ask go "Type yes to start"
   [[ ${go,,} == yes ]] || { echo "Nothing was changed."; exit 0; }
@@ -496,7 +496,7 @@ new_desktop() {
 finished() {
   local name; name=$(login_name "$1")
   on_login_screen "$1" || die "win4wine's setup finished, but \"$name\" isn't on the login screen. Run
-win4wine-setup again and choose Repair."
+win4wine4arch again and choose Repair."
   heading "Done: $(shell_name "$1") is on the login screen"
   note "1. Log out (or restart)."
   if is_kirkus && [[ $(display_manager) == sddm ]]; then
@@ -508,7 +508,7 @@ win4wine-setup again and choose Repair."
   note "3. Type your password as usual."
   echo
   note "The login screen remembers your choice: choose \"$(plasma_name)\" there to go back to Plasma."
-  note "Your Linux apps are in its Start menu too, marked \"(Linux)\". Run win4wine-setup again to"
+  note "Your Linux apps are in its Start menu too, marked \"(Linux)\". Run win4wine4arch again to"
   note "change its look, update it or remove it."
 }
 
@@ -559,7 +559,7 @@ update() {
   if (( behind == 0 )); then echo "You have the newest win4wine."; exit 0; fi
   newest=$(git -C "$DIR" log -1 --format=%cd --date=format:'%-d %B %Y' "@{upstream}")
   note "$behind newer changes on GitHub, the newest from $newest."
-  note "The newest win4wine hasn't been tried with win4wine-setup. Updating rebuilds what changed: up to"
+  note "The newest win4wine hasn't been tried with win4wine4arch. Updating rebuilds what changed: up to"
   note "$(build_time) when Wine itself changed. Your desktops' settings and files stay."
   yes_no "Update now? [y/N]" n || { echo "Nothing was changed."; exit 0; }
   need_sudo "for win4wine's setup, which checks its Arch packages and system files"
@@ -636,7 +636,7 @@ remove() {
       rm -rf "$DIR" "$W4W_CONF" "$HOME/.local/state/win4wine" "$CONF"
       note "Deleted."
     else
-      note "Kept. To put it back on the login screen, run win4wine-setup and choose Repair."
+      note "Kept. To put it back on the login screen, run win4wine4arch and choose Repair."
     fi
   fi
 }
@@ -673,18 +673,18 @@ menu() {
 }
 
 # ------------------------------------------------------------------------------- start
-[[ $EUID -ne 0 ]] || die "Run win4wine-setup as yourself, not with sudo: it sets the desktop up for your
+[[ $EUID -ne 0 ]] || die "Run win4wine4arch as yourself, not with sudo: it sets the desktop up for your
 account, and asks for your password when it needs it."
-is_arch || die "win4wine-setup is for Arch Linux and distributions built on it."
+is_arch || die "win4wine4arch is for Arch Linux and distributions built on it."
 [[ $(uname -m) == x86_64 ]] || die "win4wine needs a 64-bit Intel or AMD computer (x86_64)."
 [[ $DIR != *[[:space:]]* ]] || die "win4wine's folder can't have spaces in its path: $DIR"
 case ${XDG_CURRENT_DESKTOP:-} in
   *XP-Shell* | *ReactOS-Shell* | *Windows7-Shell*)
-    die "Run win4wine-setup from Plasma: log out of this desktop, choose \"$(plasma_name)\" on the login screen,
+    die "Run win4wine4arch from Plasma: log out of this desktop, choose \"$(plasma_name)\" on the login screen,
 and run it there." ;;
 esac
 if running=$(running_session); then
-  die "\"$running\" is running (perhaps on another screen). Log out of it first, then run win4wine-setup again."
+  die "\"$running\" is running (perhaps on another screen). Log out of it first, then run win4wine4arch again."
 fi
 
 echo "${b}Windows XP desktop (win4wine)${off}"

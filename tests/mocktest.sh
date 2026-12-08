@@ -1,12 +1,12 @@
 #!/bin/bash
-# Mock tests of win4wine-setup: a fake win4wine (its setup.sh records its options and leaves what the
-# real one leaves), a fake system under W4W_SETUP_ROOT, sudo that just runs the command. Each case
+# Mock tests of win4wine4arch: a fake win4wine (its setup.sh records its options and leaves what the
+# real one leaves), a fake system under WIN4WINE4ARCH_ROOT, sudo that just runs the command. Each case
 # drives the app through a pseudo-terminal (drive.py) as a normal user and checks output and files.
 #   mocktest.sh APP
 set -uo pipefail
 APP=$(realpath "$1")
 T=$(cd "$(dirname "$0")" && pwd)
-TD=/var/tmp/win4wine-setup-mock   # the test user (not root) needs to reach it
+TD=/var/tmp/win4wine4arch-mock   # the test user (not root) needs to reach it
 U=4242   # the test user's uid
 pass=0 fail=0 failed=()
 
@@ -56,7 +56,7 @@ case $shell in
   reactos) cfg=reactos-session.json pm=prefix-reactos/reactos-shell.json id=reactos-shell ;;
   win7) cfg=win7-session.json pm=prefix-win7/win7-shell.json id=windows7-shell ;;
 esac
-r=$W4W_SETUP_ROOT
+r=$WIN4WINE4ARCH_ROOT
 mkdir -p "$HOME/.config/win4wine" "$root/.local/${pm%/*}" "$root/.local/wine-install/bin" "$r/usr/share/icons/win4wine-$shell"
 echo '{}' > "$HOME/.config/win4wine/$cfg"; echo '{}' > "$root/.local/$pm"
 printf '#!/bin/sh\necho wine-11.0\n' > "$root/.local/wine-install/bin/wine"; chmod +x "$root/.local/wine-install/bin/wine"
@@ -93,7 +93,7 @@ run() {
   # from the test user's home, as a person would start it (git won't run in a folder it can't reach)
   ( cd "$TD/home" && python3 "$T/drive.py" "$TD/raw.txt" "$TD/steps" -- setpriv --reuid=$U --regid=$U --clear-groups \
     env -i HOME="$TD/home" PATH="$TD/bin:/usr/local/bin:/usr/bin:/bin" TERM=xterm LANG=C.UTF-8 \
-    W4W_SETUP_ROOT="$TD/root" W4W_SETUP_REPO="$TD/upstream.git" W4W_SETUP_DIR="$TD/home/win4wine" \
+    WIN4WINE4ARCH_ROOT="$TD/root" WIN4WINE4ARCH_REPO="$TD/upstream.git" WIN4WINE4ARCH_DIR="$TD/home/win4wine" \
     "$@" bash "$APP" > "$TD/drive.txt" 2>&1 )
   STATUS=$?
   sed 's/\x1b\[[0-9;]*[A-Za-z]//g; s/\r//g' "$TD/raw.txt" > "$TD/out.txt"
@@ -106,9 +106,9 @@ section() { CASE=$1; echo; echo "== $1"; }
 # ---------------------------------------------------------------------------------------------------
 section "refuses root"
 fresh
-python3 "$T/drive.py" "$TD/raw.txt" <(echo wait) -- env -i HOME=/root PATH=/usr/bin:/bin W4W_SETUP_ROOT="$TD/root" bash "$APP" >/dev/null 2>&1; STATUS=$?
+python3 "$T/drive.py" "$TD/raw.txt" <(echo wait) -- env -i HOME=/root PATH=/usr/bin:/bin WIN4WINE4ARCH_ROOT="$TD/root" bash "$APP" >/dev/null 2>&1; STATUS=$?
 sed 's/\x1b\[[0-9;]*[A-Za-z]//g; s/\r//g' "$TD/raw.txt" > "$TD/out.txt"
-status_is 1; has "Run win4wine-setup as yourself, not with sudo"
+status_is 1; has "Run win4wine4arch as yourself, not with sudo"
 
 section "not Arch"
 fresh; rm "$TD/root/usr/bin/pacman"
@@ -116,7 +116,7 @@ run "wait"; status_is 1; has "is for Arch Linux"
 
 section "inside a win4wine desktop"
 fresh
-run "wait" XDG_CURRENT_DESKTOP=XP-Shell; status_is 1; has "Run win4wine-setup from Plasma"; has '"Plasma (Wayland)" on the login screen'
+run "wait" XDG_CURRENT_DESKTOP=XP-Shell; status_is 1; has "Run win4wine4arch from Plasma"; has '"Plasma (Wayland)" on the login screen'
 
 section "a win4wine desktop running elsewhere"
 fresh
@@ -166,8 +166,8 @@ has "Done: Windows XP is on the login screen"
 has 'click the name at the bottom left ("Plasma (Wayland)")'
 has 'until it says "XP Shell (Wine, X11)"'
 if grep -q "inhibit ./scripts/setup.sh" "$TD/home/inhibit-calls" 2>/dev/null; then ok "setup.sh ran under systemd-inhibit"; else bad "setup.sh didn't run under systemd-inhibit"; fi
-if grep -q "^XP_MEDIA=$TD/iso/My XP.iso$" "$TD/home/.config/win4wine-setup.conf"; then ok "remembers the ISO"; else bad "doesn't remember the ISO"; fi
-if grep -q "^PENDING=" "$TD/home/.config/win4wine-setup.conf"; then bad "PENDING left behind"; else ok "nothing pending"; fi
+if grep -q "^XP_MEDIA=$TD/iso/My XP.iso$" "$TD/home/.config/win4wine4arch.conf"; then ok "remembers the ISO"; else bad "doesn't remember the ISO"; fi
+if grep -q "^PENDING=" "$TD/home/.config/win4wine4arch.conf"; then bad "PENDING left behind"; else ok "nothing pending"; fi
 
 section "menu: change the look, ISO moved"
 mv "$TD/iso/My XP.iso" "$TD/iso/moved.iso"
@@ -363,7 +363,7 @@ has '"XP Shell (Wine, X11)" and "ReactOS Shell (Wine, X11)" and "Windows 7 Shell
 gone "$TD/root/usr/share/xsessions/xp-shell.desktop"; gone "$TD/root/usr/local/bin/reactos-shell-session"
 gone "$TD/root/usr/share/icons/win4wine-xp"
 if grep -q "account_setup --undo --root $TD/root" "$TD/home/undo-calls" 2>/dev/null; then ok "User Accounts helper undone"; else bad "User Accounts helper not undone"; fi
-exists "$TD/home/win4wine"; has "Kept. To put it back on the login screen, run win4wine-setup and choose Repair."
+exists "$TD/home/win4wine"; has "Kept. To put it back on the login screen, run win4wine4arch and choose Repair."
 has "It needs your password to take it off the login screen and remove its system files."
 
 section "after removing: the menu offers repair"
@@ -404,7 +404,7 @@ expect Delete .* too\? \[y/N\]
 send y
 wait"
 status_is 0
-gone "$TD/home/win4wine"; gone "$TD/home/.config/win4wine"; gone "$TD/home/.config/win4wine-setup.conf"
+gone "$TD/home/win4wine"; gone "$TD/home/.config/win4wine"; gone "$TD/home/.config/win4wine4arch.conf"
 
 section "after deleting: a first setup again"
 run "expect Which desktop\?
@@ -435,7 +435,7 @@ status_is 1; has "is in the way: it isn't a copy of win4wine"; exists "$TD/home/
 section "not enough space"
 rm -rf "$TD/home/win4wine"
 mkdir -p "$TD/small"; mount -t tmpfs -o size=1G tmpfs "$TD/small"; mkdir -p "$TD/small/h"; chown -R $U:$U "$TD/small"
-run "wait" W4W_SETUP_DIR="$TD/small/h/win4wine"
+run "wait" WIN4WINE4ARCH_DIR="$TD/small/h/win4wine"
 umount "$TD/small"
 status_is 1; has "Setting it up needs about 10 GB free"
 
