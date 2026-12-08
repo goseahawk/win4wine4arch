@@ -361,6 +361,48 @@ run_setup() {
     note "in $DIR/.local/ (wine-build.log, prefix*.log)."
     exit 1
   fi
+  install_screens
+}
+
+# Screens: a laptop with its lid closed and a monitor plugged in. Plasma switches the closed screen
+# off itself, but X doesn't, and XP then puts its taskbar on the screen that can't be seen. The
+# login screen's Xsession runs the scripts in /etc/X11/xinit/xinitrc.d (sourced, so the hook only
+# runs the helper) before an X11 session starts; the helper acts only in win4wine's sessions, only
+# when every lid is closed, and only when another screen is connected.
+SCREENS_HELPER=/usr/local/libexec/win4wine4arch-screens
+SCREENS_HOOK=/etc/X11/xinit/xinitrc.d/60-win4wine4arch-screens.sh
+install_screens() {
+  local tmp
+  tmp=$(mktemp -d)
+  cat > "$tmp/helper" <<'HELPER'
+#!/bin/sh
+# win4wine4arch: in a win4wine session, with the laptop's lid closed and a monitor plugged in, switch
+# the built-in screen off and make the monitor the main one, so XP's taskbar is on it.
+case "$XDG_CURRENT_DESKTOP:$DESKTOP_SESSION" in
+  *XP-Shell*|*ReactOS-Shell*|*Windows7-Shell*|*:xp-shell|*:reactos-shell|*:windows7-shell) ;;
+  *) exit 0 ;;
+esac
+lids=0
+for f in /proc/acpi/button/lid/*/state; do
+  [ -r "$f" ] || continue
+  grep -q closed "$f" || exit 0
+  lids=$((lids + 1))
+done
+[ "$lids" -gt 0 ] || exit 0
+command -v xrandr >/dev/null 2>&1 || exit 0
+out=$(xrandr --query 2>/dev/null) || exit 0
+internal=$(printf '%s\n' "$out" | awk '/^(eDP|LVDS|DSI)[^ ]* connected/ { print $1; exit }')
+external=$(printf '%s\n' "$out" | awk '/ connected/ && $1 !~ /^(eDP|LVDS|DSI)/ { print $1; exit }')
+[ -n "$internal" ] && [ -n "$external" ] || exit 0
+xrandr --output "$external" --primary --auto --output "$internal" --off
+HELPER
+  printf '%s\n' "# win4wine4arch: see $SCREENS_HELPER (sourced: it only runs that)" \
+    "[ -x $SCREENS_HELPER ] && $SCREENS_HELPER" > "$tmp/hook"
+  if ! { sudo install -D -m 755 "$tmp/helper" "$R$SCREENS_HELPER" &&
+          sudo install -D -m 755 "$tmp/hook" "$R$SCREENS_HOOK"; }; then
+    problem "Couldn't add the closed-lid screen fix (the taskbar may be on a closed laptop screen)."
+  fi
+  rm -rf "$tmp"
 }
 
 # ------------------------------------------------------------------------------- the questions
@@ -611,7 +653,7 @@ remove() {
     files+=("$XSESSIONS/$id.desktop" "$WSESSIONS/$id-wayland.desktop"
             "$R/usr/local/bin/$id-session" "$R/usr/local/bin/$id-wayland-session")
   done
-  sudo rm -f "${files[@]}" "$R/etc/X11/xorg.conf.d/20-win4wine-shadowfb.conf"
+  sudo rm -f "${files[@]}" "$R/etc/X11/xorg.conf.d/20-win4wine-shadowfb.conf" "$R$SCREENS_HELPER" "$R$SCREENS_HOOK"
   sudo rm -rf "$R/usr/share/icons/win4wine-xp" "$R/usr/share/icons/win4wine-reactos" "$R/usr/share/icons/win4wine-win7"
   if [[ -f $DIR/session/account_setup.py ]]; then
     sudo python3 "$DIR/session/account_setup.py" --undo --root "${R:-/}" >/dev/null ||

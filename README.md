@@ -55,7 +55,9 @@ Run `win4wine4arch` again any time to:
 It puts win4wine in `~/win4wine` and runs win4wine's own setup, which installs the Arch packages it
 needs (about 2.5 GB, with `pacman -S`; it never upgrades the whole system), builds Wine in
 `~/win4wine`, and adds the desktop to the login screen without replacing your login screen. If you
-have no login screen yet, it sets up LightDM. "Remove it" takes everything outside your home folder
+have no login screen yet, it sets up LightDM. It also adds a small script that runs when you log in
+to win4wine: on a laptop with its lid closed and a monitor plugged in, it switches the laptop's
+screen off so the taskbar is on the monitor. "Remove it" takes everything outside your home folder
 away again, and asks before deleting `~/win4wine`. The Arch packages stay.
 
 ## Tested

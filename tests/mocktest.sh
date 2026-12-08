@@ -165,6 +165,7 @@ calls "--shell xp --no-greeter --theme classic --dpi 120 --media $TD/iso/My XP.i
 has "Done: Windows XP is on the login screen"
 has 'click the name at the bottom left ("Plasma (Wayland)")'
 has 'until it says "XP Shell (Wine, X11)"'
+exists "$TD/root/usr/local/libexec/win4wine4arch-screens"; exists "$TD/root/etc/X11/xinit/xinitrc.d/60-win4wine4arch-screens.sh"
 if grep -q "inhibit ./scripts/setup.sh" "$TD/home/inhibit-calls" 2>/dev/null; then ok "setup.sh ran under systemd-inhibit"; else bad "setup.sh didn't run under systemd-inhibit"; fi
 if grep -q "^XP_MEDIA=$TD/iso/My XP.iso$" "$TD/home/.config/win4wine4arch.conf"; then ok "remembers the ISO"; else bad "doesn't remember the ISO"; fi
 if grep -q "^PENDING=" "$TD/home/.config/win4wine4arch.conf"; then bad "PENDING left behind"; else ok "nothing pending"; fi
@@ -362,6 +363,7 @@ status_is 0
 has '"XP Shell (Wine, X11)" and "ReactOS Shell (Wine, X11)" and "Windows 7 Shell (Wine, X11)"'
 gone "$TD/root/usr/share/xsessions/xp-shell.desktop"; gone "$TD/root/usr/local/bin/reactos-shell-session"
 gone "$TD/root/usr/share/icons/win4wine-xp"
+gone "$TD/root/usr/local/libexec/win4wine4arch-screens"; gone "$TD/root/etc/X11/xinit/xinitrc.d/60-win4wine4arch-screens.sh"
 if grep -q "account_setup --undo --root $TD/root" "$TD/home/undo-calls" 2>/dev/null; then ok "User Accounts helper undone"; else bad "User Accounts helper not undone"; fi
 exists "$TD/home/win4wine"; has "Kept. To put it back on the login screen, run win4wine4arch and choose Repair."
 has "It needs your password to take it off the login screen and remove its system files."
