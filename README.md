@@ -20,11 +20,11 @@ win4wine is someone else's project; this app only sets it up and looks after it.
 ## Install
 
 ```bash
-git clone https://github.com/goseahawk/win4wine-setup.git
+git clone https://github.com/goseahawk/win4wine4arch.git
 ```
 
 ```bash
-sudo install -m 755 win4wine-setup/win4wine-setup /usr/local/bin/
+sudo install -m 755 win4wine4arch/win4wine4arch /usr/local/bin/
 ```
 
 ## Use
@@ -32,7 +32,7 @@ sudo install -m 755 win4wine-setup/win4wine-setup /usr/local/bin/
 Run it in a terminal as yourself (not with `sudo`):
 
 ```bash
-win4wine-setup
+win4wine4arch
 ```
 
 It asks which desktop you want, its look and text size, shows a summary, and starts when you type
@@ -42,7 +42,7 @@ Ctrl+C; running it again carries on where it stopped.
 When it's done, log out, choose the new desktop on the login screen (for example "XP Shell (Wine,
 X11)"), and log in as usual. To go back, choose your usual desktop there again.
 
-Run `win4wine-setup` again any time to:
+Run `win4wine4arch` again any time to:
 
 - set up another of the three desktops
 - change the look or text size
