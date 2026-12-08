@@ -361,20 +361,28 @@ run_setup() {
     note "in $DIR/.local/ (wine-build.log, prefix*.log)."
     exit 1
   fi
-  install_screens
+  install_session_helpers
 }
 
-# Screens: a laptop with its lid closed and a monitor plugged in. Plasma switches the closed screen
-# off itself, but X doesn't, and XP then puts its taskbar on the screen that can't be seen. The
-# login screen's Xsession runs the scripts in /etc/X11/xinit/xinitrc.d (sourced, so the hook only
-# runs the helper) before an X11 session starts; the helper acts only in win4wine's sessions, only
-# when every lid is closed, and only when another screen is connected.
+# Session helpers. The login screen's Xsession runs the scripts in /etc/X11/xinit/xinitrc.d
+# (sourced, so each hook only starts its helper) before an X11 session starts; both helpers act only
+# in win4wine's sessions.
+# - Screens: a laptop with its lid closed and a monitor plugged in. Plasma switches the closed screen
+#   off itself, but X doesn't, and XP then puts its taskbar on the screen that can't be seen. The
+#   helper acts only when every lid is closed, and only when another screen is connected.
+# - Input: Plasma's touchpad and mouse settings (tap to click, scrolling...) are KWin's, which the X
+#   server doesn't read. The helper sets them with xinput, and on devices added later, until the
+#   session ends (python-xlib and xinput: win4wine's setup installs both).
 SCREENS_HELPER=/usr/local/libexec/win4wine4arch-screens
 SCREENS_HOOK=/etc/X11/xinit/xinitrc.d/60-win4wine4arch-screens.sh
-install_screens() {
-  local tmp
-  tmp=$(mktemp -d)
-  cat > "$tmp/helper" <<'HELPER'
+INPUT_HELPER=/usr/local/libexec/win4wine4arch-input
+INPUT_HOOK=/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh
+# The files: name in write_session_helpers's folder, and where they go
+SESSION_FILES=("screens:$SCREENS_HELPER" "screens-hook:$SCREENS_HOOK" "input:$INPUT_HELPER" "input-hook:$INPUT_HOOK")
+has_files() { local f; for f; do [[ -x $R$f ]] || return 1; done; }
+write_session_helpers() {   # write_session_helpers FOLDER
+  local tmp=$1
+  cat > "$tmp/screens" <<'HELPER'
 #!/bin/sh
 # win4wine4arch: in a win4wine session, with the laptop's lid closed and a monitor plugged in, switch
 # the built-in screen off and make the monitor the main one, so XP's taskbar is on it.
@@ -396,11 +404,338 @@ external=$(printf '%s\n' "$out" | awk '/ connected/ && $1 !~ /^(eDP|LVDS|DSI)/ {
 [ -n "$internal" ] && [ -n "$external" ] || exit 0
 xrandr --output "$external" --primary --auto --output "$internal" --off
 HELPER
+  cat > "$tmp/input" <<'HELPER'
+#!/usr/bin/env python3
+"""win4wine4arch: your Plasma touchpad and mouse settings in a win4wine desktop (X11).
+
+Plasma keeps them in kcminputrc, a group per device ([Libinput][VENDOR][PRODUCT][NAME]) over
+[Libinput][Defaults]. The X server starts every device with libinput's defaults (and what
+/etc/X11/xorg.conf.d adds), so this sets Plasma's settings with xinput when a win4wine session
+starts, and on devices added later, until the X server goes away. It leaves the pointer speed,
+acceleration and left-handed buttons alone (they're Windows' Control Panel > Mouse, which win4wine
+sets at logon), and never switches a touchpad off. libinput's own files, such as
+/etc/libinput/local-overrides.quirks, apply on X as they are.
+    win4wine4arch-input           set them, then follow devices added later
+    win4wine4arch-input --once    set them and stop
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+DESKTOPS = re.compile(r'XP-Shell|ReactOS-Shell|Windows7-Shell')
+SESSIONS = {'xp-shell', 'reactos-shell', 'windows7-shell'}
+
+
+def log(text):
+    print(f'win4wine4arch-input: {text}', file=sys.stderr, flush=True)
+
+
+# ---------------------------------------------------------------------------------- kcminputrc
+ESCAPES = {ord('n'): b'\n', ord('t'): b'\t', ord('r'): b'\r', ord('s'): b' ', ord('\\'): b'\\'}
+GROUP = re.compile(rb'\[([^\]]*)\]')
+
+
+def unescape(raw):
+    """A group name, key or value as KConfig writes it (\\xNN, \\n, \\s...) as text."""
+    out = bytearray()
+    i = 0
+    while i < len(raw):
+        if raw[i] == 0x5C and i + 1 < len(raw):
+            following = raw[i + 1]
+            if following in ESCAPES:
+                out += ESCAPES[following]
+                i += 2
+                continue
+            if following == 0x78 and re.fullmatch(rb'[0-9A-Fa-f]{2}', raw[i + 2:i + 4]):
+                out.append(int(raw[i + 2:i + 4], 16))
+                i += 4
+                continue
+        out.append(raw[i])
+        i += 1
+    return out.decode('utf-8', 'replace')
+
+
+def config_paths():
+    """kcminputrc's files as KConfig reads them, the least important first."""
+    config_home = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
+    dirs = []
+    for d in [os.path.join(config_home, 'kdedefaults'), *(os.environ.get('XDG_CONFIG_DIRS') or '/etc/xdg').split(':')]:
+        if d and d not in dirs:
+            dirs.append(d)
+    return [os.path.join(d, 'kcminputrc') for d in reversed(dirs)] + [os.path.join(config_home, 'kcminputrc')]
+
+
+def read_config(paths):
+    """{group path: {key: value}} from the files, each overriding the ones before it."""
+    groups = {}
+    for path in paths:
+        try:
+            with open(path, 'rb') as f:
+                lines = f.read().splitlines()
+        except OSError:
+            continue
+        current = None
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith(b'#'):
+                continue
+            if line.startswith(b'['):
+                # [Libinput][1452][627][bcm5974]; [$i] and the like are flags, not names
+                current = tuple(unescape(p) for p in GROUP.findall(line) if not p.startswith(b'$'))
+                groups.setdefault(current, {})
+                continue
+            if current is None or b'=' not in line:
+                continue
+            key, _, value = line.partition(b'=')
+            key = key.strip()
+            if b'[' in key:   # Key[$i] (a flag) or Key[de] (a translation, not used here)
+                key, _, flags = key.partition(b'[')
+                if not flags.startswith(b'$'):
+                    continue
+                key = key.strip()
+            groups[current][unescape(key)] = unescape(value.strip())
+    return groups
+
+
+def device_settings(groups, vendor, product, name, props):
+    """Plasma's settings of one device: its own group over [Libinput][Defaults] (as KWin reads them)."""
+    defaults = ('Libinput', 'Defaults')
+
+    def exists(path):
+        return any(g[:len(path)] == path for g in groups)
+    touchpad = 'libinput Tapping Enabled' in props
+    pointer = touchpad or 'libinput Accel Speed' in props or 'libinput Natural Scrolling Enabled' in props
+    if touchpad and exists(defaults + ('Touchpad',)):
+        defaults += ('Touchpad',)
+    elif pointer and exists(defaults + ('Pointer',)):
+        defaults += ('Pointer',)
+    settings = dict(groups.get(defaults, {}))
+    settings.update(groups.get(('Libinput', vendor, product, name), {}))
+    return settings
+
+
+# ------------------------------------------------------------- Plasma's settings as X properties
+def flag(value):
+    value = value.strip().lower()
+    if value in ('true', 'on', 'yes', '1'):
+        return True
+    if value in ('false', 'off', 'no', '0'):
+        return False
+    return None
+
+
+def number(value, kind=int):
+    try:
+        return kind(value)
+    except ValueError:
+        return None
+
+
+def boolean(value, props):
+    on = flag(value)
+    return None if on is None else ['1' if on else '0']
+
+
+def choice(available, bits):
+    """KWin's method (one of libinput's bits, 0 for none) as the driver's flags, one per bit."""
+    def convert(value, props):
+        method = number(value)
+        if method is None or (method and method not in bits):
+            return None
+        wanted = ['1' if method == bit else '0' for bit in bits]
+        offered = props.get(available)
+        if offered and any(w == '1' and o != '1' for w, o in zip(wanted, offered)):
+            return None
+        return wanted
+    return convert
+
+
+def tap_button_map(value, props):   # lrm, lmr
+    lmr = flag(value)
+    return None if lmr is None else (['0', '1'] if lmr else ['1', '0'])
+
+
+def external_mouse(value, props):   # disabled, disabled-on-external-mouse
+    on = flag(value)
+    offered = props.get('libinput Send Events Modes Available', [])
+    if on is None or (on and offered[1:2] != ['1']):
+        return None
+    return ['0', '1' if on else '0']
+
+
+def scroll_speed(value, props):
+    # KWin multiplies scrolling by the factor; the driver scrolls 15 / distance as fast
+    factor = number(value, float)
+    if factor is None or factor <= 0:
+        return None
+    return [str(min(50, max(10, round(15 / factor))))]
+
+
+def scroll_button(value, props):
+    code = number(value)   # a Linux button (BTN_*), as X numbers them
+    if code is None or code <= 0:
+        return None
+    button = {0x110: 1, 0x112: 2, 0x111: 3}.get(code, 8 + code - 0x113)
+    return [str(button)] if button > 0 else None
+
+
+SETTINGS = {   # KWin's key: (the driver's property, conversion)
+    'TapToClick': ('libinput Tapping Enabled', boolean),
+    'TapAndDrag': ('libinput Tapping Drag Enabled', boolean),
+    'TapDragLock': ('libinput Tapping Drag Lock Enabled', boolean),
+    'LmrTapButtonMap': ('libinput Tapping Button Mapping Enabled', tap_button_map),
+    'NaturalScroll': ('libinput Natural Scrolling Enabled', boolean),
+    'ScrollMethod': ('libinput Scroll Method Enabled', choice('libinput Scroll Methods Available', [1, 2, 4])),
+    'ScrollFactor': ('libinput Scrolling Pixel Distance', scroll_speed),
+    'ScrollButton': ('libinput Button Scrolling Button', scroll_button),
+    'ScrollButtonLock': ('libinput Button Scrolling Button Lock Enabled', boolean),
+    'ClickMethod': ('libinput Click Method Enabled', choice('libinput Click Methods Available', [1, 2])),
+    'MiddleButtonEmulation': ('libinput Middle Emulation Enabled', boolean),
+    'DisableWhileTyping': ('libinput Disable While Typing Enabled', boolean),
+    'DisableEventsOnExternalMouse': ('libinput Send Events Mode Enabled', external_mouse),
+}
+
+
+# ------------------------------------------------------------------------------------- xinput
+def xinput(*args):
+    try:
+        return subprocess.run(['xinput', *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as error:
+        return subprocess.CompletedProcess(args, 1, '', str(error))
+
+
+PROP = re.compile(r'^\s+(.+?) \(\d+\):\s*(.*)$')
+
+
+def x_device(device_id):
+    """(name, {property: [values]}) of an X input device, None if it's gone."""
+    done = xinput('list-props', device_id)
+    lines = done.stdout.splitlines()
+    match = re.fullmatch(r"Device '(.*)':", lines[0]) if lines and not done.returncode else None
+    if not match:
+        return None
+    props = {}
+    for line in lines[1:]:
+        prop = PROP.match(line)
+        if prop:
+            props[prop.group(1)] = [v.strip() for v in prop.group(2).split(',')]
+    return match.group(1), props
+
+
+def same(current, wanted):
+    if len(current) != len(wanted):
+        return False
+    try:
+        return all(float(c) == float(w) for c, w in zip(current, wanted))
+    except ValueError:
+        return False
+
+
+def apply(device_ids=None):
+    """Set Plasma's settings on these X devices (all when None)."""
+    groups = read_config(config_paths())
+    if not any(g[:1] == ('Libinput',) for g in groups):
+        return
+    if device_ids is None:
+        listed = xinput('list', '--id-only')
+        if listed.returncode:
+            log(f'xinput list: {listed.stderr.strip()}')
+            return
+        device_ids = listed.stdout.split()
+    for device_id in device_ids:
+        found = x_device(device_id)
+        if not found:
+            continue
+        name, props = found
+        ids = props.get('Device Product ID', [])
+        if len(ids) != 2:
+            continue
+        settings = device_settings(groups, ids[0], ids[1], name, props)
+        for key, (prop, convert) in SETTINGS.items():
+            if key not in settings or prop not in props:
+                continue
+            wanted = convert(settings[key], props)
+            if wanted is None or same(props[prop], wanted):
+                continue
+            done = xinput('set-prop', device_id, prop, *wanted)
+            if done.returncode:
+                log(f'{name}: {prop} {" ".join(wanted)}: {done.stderr.strip()}')
+
+
+def follow():
+    """Set them now and on every device the X server adds, until it goes away."""
+    try:
+        from Xlib import display
+        from Xlib.ext import xinput as xi
+    except ImportError:
+        apply()
+        return
+    try:
+        x = display.Display()
+        if not x.has_extension('XInputExtension'):
+            apply()
+            return
+        x.screen().root.xinput_select_events([(xi.AllDevices, xi.HierarchyChangedMask)])
+        x.flush()
+        apply()
+        while True:
+            event = x.next_event()
+            if getattr(event, 'evtype', None) != xi.HierarchyChanged:
+                continue
+            added = [str(i.deviceid) for i in event.data.info if i.flags & (xi.SlaveAdded | xi.DeviceEnabled)]
+            if added:
+                apply(sorted(set(added), key=int))
+    except Exception as error:   # the X server went away (the session ended), or python-xlib failed
+        if type(error).__name__ != 'ConnectionClosedError':
+            log(f'stopped following new devices: {error!r}')
+
+
+def main(args):
+    desktop = os.environ.get('XDG_CURRENT_DESKTOP', '')
+    session = os.path.basename(os.environ.get('DESKTOP_SESSION', ''))
+    if not (DESKTOPS.search(desktop) or session in SESSIONS):
+        return 0
+    if not os.environ.get('DISPLAY') or not shutil.which('xinput'):
+        return 0
+    if '--once' in args:
+        apply()
+    else:
+        follow()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
+HELPER
   printf '%s\n' "# win4wine4arch: see $SCREENS_HELPER (sourced: it only runs that)" \
-    "[ -x $SCREENS_HELPER ] && $SCREENS_HELPER" > "$tmp/hook"
-  if ! { sudo install -D -m 755 "$tmp/helper" "$R$SCREENS_HELPER" &&
-          sudo install -D -m 755 "$tmp/hook" "$R$SCREENS_HOOK"; }; then
+    "[ -x $SCREENS_HELPER ] && $SCREENS_HELPER" > "$tmp/screens-hook"
+  printf '%s\n' "# win4wine4arch: see $INPUT_HELPER (sourced: it only starts that, in the background)" \
+    "[ -x $INPUT_HELPER ] && $INPUT_HELPER &" > "$tmp/input-hook"
+}
+# Whether a helper is missing or differs from this version's (after an update of win4wine4arch)
+session_helpers_changed() {
+  local tmp f changed=1
+  tmp=$(mktemp -d)
+  write_session_helpers "$tmp"
+  for f in "${SESSION_FILES[@]}"; do
+    cmp -s "$tmp/${f%%:*}" "$R${f#*:}" || changed=0
+  done
+  rm -rf "$tmp"
+  return $changed
+}
+install_session_helpers() {
+  local tmp
+  tmp=$(mktemp -d)
+  write_session_helpers "$tmp"
+  if ! { sudo install -D -m 755 "$tmp/screens" "$R$SCREENS_HELPER" &&
+          sudo install -D -m 755 "$tmp/screens-hook" "$R$SCREENS_HOOK"; }; then
     problem "Couldn't add the closed-lid screen fix (the taskbar may be on a closed laptop screen)."
+  fi
+  if ! { sudo install -D -m 755 "$tmp/input" "$R$INPUT_HELPER" &&
+          sudo install -D -m 755 "$tmp/input-hook" "$R$INPUT_HOOK"; }; then
+    problem "Couldn't add your Plasma touchpad settings to win4wine's desktops."
   fi
   rm -rf "$tmp"
 }
@@ -653,7 +988,8 @@ remove() {
     files+=("$XSESSIONS/$id.desktop" "$WSESSIONS/$id-wayland.desktop"
             "$R/usr/local/bin/$id-session" "$R/usr/local/bin/$id-wayland-session")
   done
-  sudo rm -f "${files[@]}" "$R/etc/X11/xorg.conf.d/20-win4wine-shadowfb.conf" "$R$SCREENS_HELPER" "$R$SCREENS_HOOK"
+  sudo rm -f "${files[@]}" "$R/etc/X11/xorg.conf.d/20-win4wine-shadowfb.conf" "$R$SCREENS_HELPER" "$R$SCREENS_HOOK" \
+    "$R$INPUT_HELPER" "$R$INPUT_HOOK"
   sudo rm -rf "$R/usr/share/icons/win4wine-xp" "$R/usr/share/icons/win4wine-reactos" "$R/usr/share/icons/win4wine-win7"
   if [[ -f $DIR/session/account_setup.py ]]; then
     sudo python3 "$DIR/session/account_setup.py" --undo --root "${R:-/}" >/dev/null ||
@@ -743,5 +1079,23 @@ if [[ -n $pending ]] && ! is_set_up "$pending"; then
     exit 0
   fi
   conf_set PENDING ""
+fi
+# Desktops set up by an earlier version: add the session helpers they don't have yet, and bring
+# the others up to this version
+if [[ -n $(set_up_shells) ]] && session_helpers_changed; then
+  adds=()
+  has_files "$INPUT_HELPER" "$INPUT_HOOK" ||
+    adds+=("Your Plasma touchpad and mouse settings (tap to click, scrolling...) work there too.")
+  has_files "$SCREENS_HELPER" "$SCREENS_HOOK" ||
+    adds+=("The taskbar goes on your monitor when the laptop's lid is closed.")
+  if (( ${#adds[@]} )); then
+    heading "Adding to win4wine's desktops"
+    for a in "${adds[@]}"; do note "$a"; done
+    need_sudo "to add this"
+  else
+    heading "Updating win4wine4arch's part of win4wine's desktops"
+    need_sudo "to update it"
+  fi
+  install_session_helpers
 fi
 if [[ -z $(set_up_shells) ]]; then new_desktop; else menu; fi

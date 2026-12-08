@@ -166,6 +166,12 @@ has "Done: Windows XP is on the login screen"
 has 'click the name at the bottom left ("Plasma (Wayland)")'
 has 'until it says "XP Shell (Wine, X11)"'
 exists "$TD/root/usr/local/libexec/win4wine4arch-screens"; exists "$TD/root/etc/X11/xinit/xinitrc.d/60-win4wine4arch-screens.sh"
+exists "$TD/root/usr/local/libexec/win4wine4arch-input"; exists "$TD/root/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh"
+if [[ -x $TD/root/usr/local/libexec/win4wine4arch-input ]] &&
+   python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$TD/root/usr/local/libexec/win4wine4arch-input"; then
+  ok "the touchpad helper is a working Python program"; else bad "the touchpad helper isn't a working Python program"; fi
+if grep -qx '\[ -x /usr/local/libexec/win4wine4arch-input \] && /usr/local/libexec/win4wine4arch-input &' "$TD/root/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh"; then
+  ok "the touchpad hook starts the helper in the background"; else bad "the touchpad hook is wrong"; fi
 if grep -q "inhibit ./scripts/setup.sh" "$TD/home/inhibit-calls" 2>/dev/null; then ok "setup.sh ran under systemd-inhibit"; else bad "setup.sh didn't run under systemd-inhibit"; fi
 if grep -q "^XP_MEDIA=$TD/iso/My XP.iso$" "$TD/home/.config/win4wine4arch.conf"; then ok "remembers the ISO"; else bad "doesn't remember the ISO"; fi
 if grep -q "^PENDING=" "$TD/home/.config/win4wine4arch.conf"; then bad "PENDING left behind"; else ok "nothing pending"; fi
@@ -189,6 +195,33 @@ has "It needs the ISO again. It was at $TD/iso/My XP.iso, which isn't there any 
 calls "--shell xp --no-greeter --dpi 96 --media $TD/iso/moved.iso"
 notcalls "--theme"
 has 'looks like that from your next login to "XP Shell (Wine, X11)"'
+
+section "an older setup gets the session helpers"
+rm -f "$TD/root/usr/local/libexec/win4wine4arch-screens" "$TD/root/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh"
+run "expect Type a number:
+send 6
+wait"
+status_is 0; has "Adding to win4wine's desktops"
+has "Your Plasma touchpad and mouse settings (tap to click, scrolling...) work there too."
+has "The taskbar goes on your monitor when the laptop's lid is closed."
+has "It needs your password to add this."
+exists "$TD/root/usr/local/libexec/win4wine4arch-screens"; exists "$TD/root/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh"
+rm -f "$TD/root/usr/local/libexec/win4wine4arch-input"
+run "expect Type a number:
+send 6
+wait"
+status_is 0; has "Your Plasma touchpad and mouse settings"; hasnt "lid is closed"
+exists "$TD/root/usr/local/libexec/win4wine4arch-input"
+run "expect Type a number:
+send 6
+wait"
+status_is 0; hasnt "Adding to"; hasnt "Updating win4wine4arch"
+echo "# from an older win4wine4arch" >> "$TD/root/usr/local/libexec/win4wine4arch-input"
+run "expect Type a number:
+send 6
+wait"
+status_is 0; hasnt "Adding to"; has "Updating win4wine4arch's part of win4wine's desktops"; has "It needs your password to update it."
+if grep -q "from an older" "$TD/root/usr/local/libexec/win4wine4arch-input"; then bad "the old helper stayed"; else ok "the helper was updated"; fi
 
 section "menu: nothing to change"
 run "expect Type a number:
@@ -364,6 +397,7 @@ has '"XP Shell (Wine, X11)" and "ReactOS Shell (Wine, X11)" and "Windows 7 Shell
 gone "$TD/root/usr/share/xsessions/xp-shell.desktop"; gone "$TD/root/usr/local/bin/reactos-shell-session"
 gone "$TD/root/usr/share/icons/win4wine-xp"
 gone "$TD/root/usr/local/libexec/win4wine4arch-screens"; gone "$TD/root/etc/X11/xinit/xinitrc.d/60-win4wine4arch-screens.sh"
+gone "$TD/root/usr/local/libexec/win4wine4arch-input"; gone "$TD/root/etc/X11/xinit/xinitrc.d/61-win4wine4arch-input.sh"
 if grep -q "account_setup --undo --root $TD/root" "$TD/home/undo-calls" 2>/dev/null; then ok "User Accounts helper undone"; else bad "User Accounts helper not undone"; fi
 exists "$TD/home/win4wine"; has "Kept. To put it back on the login screen, run win4wine4arch and choose Repair."
 has "It needs your password to take it off the login screen and remove its system files."

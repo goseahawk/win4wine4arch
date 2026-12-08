@@ -19,13 +19,13 @@ win4wine is someone else's project; this app only sets it up and looks after it.
 
 ## Install
 
-```bash
-git clone https://github.com/goseahawk/win4wine4arch.git
-```
+Copy this line into a terminal and press Enter:
 
 ```bash
-sudo install -m 755 win4wine4arch/win4wine4arch /usr/local/bin/
+curl -fsSL https://raw.githubusercontent.com/goseahawk/win4wine4arch/main/install.sh | bash
 ```
+
+It installs the app and starts it. Run the same line again any time to update the app.
 
 ## Use
 
@@ -42,6 +42,9 @@ Ctrl+C; running it again carries on where it stopped.
 When it's done, log out, choose the new desktop on the login screen (for example "XP Shell (Wine,
 X11)"), and log in as usual. To go back, choose your usual desktop there again.
 
+Your touchpad and mouse work there as you set them in Plasma (tap to click, scrolling and so on).
+Pointer speed and swapping the buttons are the Windows desktop's own: Control Panel, Mouse.
+
 Run `win4wine4arch` again any time to:
 
 - set up another of the three desktops
@@ -55,17 +58,19 @@ Run `win4wine4arch` again any time to:
 It puts win4wine in `~/win4wine` and runs win4wine's own setup, which installs the Arch packages it
 needs (about 2.5 GB, with `pacman -S`; it never upgrades the whole system), builds Wine in
 `~/win4wine`, and adds the desktop to the login screen without replacing your login screen. If you
-have no login screen yet, it sets up LightDM. It also adds a small script that runs when you log in
-to win4wine: on a laptop with its lid closed and a monitor plugged in, it switches the laptop's
-screen off so the taskbar is on the monitor. "Remove it" takes everything outside your home folder
-away again, and asks before deleting `~/win4wine`. The Arch packages stay.
+have no login screen yet, it sets up LightDM. It also adds two small scripts that run when you log in
+to win4wine: one gives your touchpad and mouse the settings you chose in Plasma, and one, on a laptop
+with its lid closed and a monitor plugged in, switches the laptop's screen off so the taskbar is on
+the monitor. "Remove it" takes everything outside your home folder away again, and asks before
+deleting `~/win4wine`. The Arch packages stay.
 
 ## Tested
 
 A first setup of the ReactOS desktop, changing its look, repairing, and removing and putting it back,
 on Arch's packages of 1 December 2026 in a test system; its session started on a virtual screen, and
 SDDM listed it. The Windows XP and Windows 7 paths, and the rest of the menu, are tested only with
-stand-ins (`tests/mocktest.sh`, run as root on a scratch computer). Not yet tried on a real computer.
+stand-ins (`tests/mocktest.sh`, run as root on a scratch computer). The touchpad settings were tried
+on a virtual touchpad with Arch's X server, in a test computer. Not yet tried on a real computer.
 
 ## License
 
