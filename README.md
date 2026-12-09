@@ -1,13 +1,15 @@
 # win4wine4arch
 
-A terminal app that sets up [win4wine](https://github.com/mikuta0407/win4wine) on Arch Linux as a
-desktop of its own, which you pick on the login screen next to your usual one (Plasma, GNOME...).
+A terminal app that sets up [win4wine](https://github.com/mikuta0407/win4wine), by
+[mikuta0407](https://github.com/mikuta0407), on Arch Linux as a desktop of its own, which you pick on
+the login screen next to your usual one (Plasma, GNOME...).
 
 win4wine runs the real taskbar, Start menu and folder windows of Windows XP on Wine, taken from your
 own Windows XP ISO. It can also run ReactOS's desktop (free, downloaded for you, no Windows needed)
 or Windows 7's (from your own ISO; experimental). Your Linux apps are in its Start menu too.
 
-win4wine is someone else's project; this app only sets it up and looks after it.
+All of that is win4wine's own work; this app only sets it up and looks after it (see
+[Credits](#credits)).
 
 ## What you need
 
@@ -77,6 +79,17 @@ Windows 7 paths, and the rest of the menu, are tested only with stand-ins (`test
 root on a scratch computer). The touchpad settings were tried on a virtual touchpad with Arch's X
 server, in a test computer; for the Wayland session, only that they reach its settings. Not yet tried
 on a real computer.
+
+## Credits
+
+win4wine is made by [mikuta0407](https://github.com/mikuta0407), with the contributors thanked in
+[its README][contributors], among them [AshesTom](https://github.com/AshesTom), who added its Arch
+Linux support. Running Windows' own desktop on Linux is their work. win4wine4arch is a separate,
+unofficial helper that only installs win4wine on Arch and looks after it; win4wine's developers
+haven't made or reviewed it. If you like win4wine, give [its repository][win4wine] a star.
+
+[contributors]: https://github.com/mikuta0407/win4wine/blob/master/.github/readme/README.en.md#contributors
+[win4wine]: https://github.com/mikuta0407/win4wine
 
 ## License
 

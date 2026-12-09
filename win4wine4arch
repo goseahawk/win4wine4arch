@@ -4,14 +4,14 @@
 #   win4wine4arch        set one up, or add its Wayland session, change its look, update, repair or
 #                        remove it (it asks)
 #
-# win4wine (https://github.com/mikuta0407/win4wine, LGPL) runs the real taskbar, Start menu and folder
-# windows of Windows XP, taken from the user's own XP ISO, on a patched Wine, as an X11 session of its
-# own. It can run ReactOS's shell instead (downloaded, no ISO needed) or Windows 7's (from the user's
-# own ISO). This puts its checkout in ~/win4wine at the tested commit (WIN4WINE_COMMIT;
-# "Update" in the menu moves to the newest) and runs its scripts/setup.sh with --no-greeter, which
-# keeps the login screen and adds the session to /usr/share/xsessions (with --wayland, also its Wayland
-# session to /usr/share/wayland-sessions). The rest is setup.sh's own work (Arch packages with
-# pacman -S, building Wine, a few system files): see its INSTALL.md.
+# win4wine, by mikuta0407 (https://github.com/mikuta0407/win4wine, LGPL), runs the real taskbar, Start
+# menu and folder windows of Windows XP, taken from the user's own XP ISO, on a patched Wine, as an
+# X11 session of its own. It can run ReactOS's shell instead (downloaded, no ISO needed) or
+# Windows 7's (from the user's own ISO). This puts its checkout in ~/win4wine at the tested commit
+# (WIN4WINE_COMMIT; "Update" in the menu moves to the newest) and runs its scripts/setup.sh with
+# --no-greeter, which keeps the login screen and adds the session to /usr/share/xsessions (with
+# --wayland, also its Wayland session to /usr/share/wayland-sessions). The rest is setup.sh's own work
+# (Arch packages with pacman -S, building Wine, a few system files): see its INSTALL.md.
 #
 # Run it as the user who will log in, not as root: it asks for the password once and keeps sudo's
 # ticket fresh while it runs. Setting up takes about an hour on a laptop (it builds Wine), so it keeps
@@ -1211,7 +1211,7 @@ new_desktop() {
   fi
   printf '  %-15s %s\n' "System files:" "a few go into /usr/local, /usr/share and /etc"
   echo
-  note "win4wine is an experimental project, by someone else: https://github.com/mikuta0407/win4wine"
+  note "win4wine is an experimental project by mikuta0407: https://github.com/mikuta0407/win4wine"
   note "Keep the computer plugged in; it stays awake while this runs. Ctrl+C stops it, and"
   note "running win4wine4arch again carries on where it stopped."
   echo
@@ -1433,7 +1433,7 @@ menu() {
     else printf '  %-12s %s\n' "" "${yel}\"$(wayland_name "$s")\" won't start: choose Repair${off}"; fi
   done
   if [[ -d $DIR/.git ]]; then
-    note "${dim}win4wine $(git -C "$DIR" log -1 --format='%h from %cd' --date=format:'%-d %B %Y' 2>/dev/null), in $DIR${off}"
+    note "${dim}win4wine by mikuta0407, $(git -C "$DIR" log -1 --format='%h from %cd' --date=format:'%-d %B %Y' 2>/dev/null), in $DIR${off}"
   fi
   if [[ -n $(wine_missing_libs) ]]; then
     problem "A system update replaced libraries its Wine uses: choose Repair to build it again."
